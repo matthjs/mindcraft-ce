@@ -338,6 +338,33 @@ export const queryList = [
         }
     },
     {
+        name: '!askClaude',
+        description: 'Ask Claude Code - an external AI assistant with live web search - for information the game does not give you: latest Minecraft mechanics or changes, Minecraft Wiki lookups, crafting and smelting recipes, drop rates, mob behavior, or any general question. Returns Claude\'s answer as text. Use it when you are unsure about a fact.',
+        params: {
+            'question': { type: 'string', description: 'A clear, self-contained question or lookup request.' }
+        },
+        perform: async function (agent, question) {
+            const os = await import('node:os');
+            const path = await import('node:path');
+            const { execFile } = await import('node:child_process');
+            const { promisify } = await import('node:util');
+            const execFileP = promisify(execFile);
+            const claude = path.join(os.homedir(), '.local', 'bin', 'claude');
+            const env = { ...process.env, HOME: os.homedir() };
+            delete env.CLAUDECODE;
+            delete env.CLAUDE_CODE_ENTRYPOINT;
+            try {
+                const { stdout } = await execFileP(claude, ['-p', question, '--allowedTools', 'WebSearch,WebFetch', '--max-turns', '6'], {
+                    cwd: process.cwd(), timeout: 120000, maxBuffer: 2 * 1024 * 1024, env
+                });
+                const answer = String(stdout).trim();
+                return pad(answer ? answer.slice(0, 6000) : 'Claude returned no answer.');
+            } catch (error) {
+                return pad('askClaude failed: ' + (error.stderr ? String(error.stderr).slice(0, 500) : error.message));
+            }
+        }
+    },
+    {
         name: '!help',
         description: 'Lists all available commands and their descriptions.',
         perform: async function (agent) {
