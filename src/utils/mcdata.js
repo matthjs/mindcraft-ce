@@ -9,6 +9,7 @@ import { plugin as collectblock } from 'mineflayer-collectblock';
 import { loader as autoEat } from 'mineflayer-auto-eat';
 import plugin from 'mineflayer-armor-manager';
 const armorManager = plugin;
+import { enableViaProxyChatSigning } from './viaproxy_chat_signing.js';
 let mc_version = settings.minecraft_version;
 let mcdata = null;
 let Item = null;
@@ -169,6 +170,7 @@ export function initBot(username) {
     }
 
     const bot = createBot(options);
+    enableViaProxyChatSigning(bot);
     bot._client.on('login', packet => {
         const seed = packet.worldState?.hashedSeed ?? packet.hashedSeed;
         if (seed != null) bot.worldIdentity = String(seed);

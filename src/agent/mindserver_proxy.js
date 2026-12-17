@@ -109,7 +109,7 @@ class MindServerProxy {
 
         this.socket.on('send-message', (data) => {
             try {
-                this.agent?.respondFunc(data.from, data.message);
+                this.agent?.respondFunc(data.from, data.message, { fromDashboard: true });
             } catch (error) {
                 console.error('Error: ', JSON.stringify(error, Object.getOwnPropertyNames(error)));
             }

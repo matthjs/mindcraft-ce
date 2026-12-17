@@ -121,7 +121,7 @@ const settings = {
     // Memory is saved automatically. true restores it on startup; false starts a fresh conversation.
     "load_memory": false,
     "init_message": "", // sends to all on spawn
-    "only_chat_with": [], // users that the bots listen to and send general messages to. if empty it will chat publicly
+    "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,
     // allows all bots to speak through text-to-speech. 
@@ -131,7 +131,7 @@ const settings = {
 
     "chat_ingame": true, // bot responses are shown in minecraft chat
     "language": "en", // translate to/from this language. Supports these language names: https://cloud.google.com/translate/docs/languages
-    "render_bot_view": false, // show bot's view in browser at localhost:3000, 3001...
+    "render_bot_view": true, // show bot's view in browser at localhost:3000, 3001...
 
     // Fair play: the bot knows only what a survival player could see. With it on, block and mob searches
     // find only what is in the bot's line of sight, nothing through walls.
