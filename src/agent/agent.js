@@ -507,10 +507,14 @@ export class Agent {
         }
         if (settings.only_chat_with.length > 0) {
             for (let username of settings.only_chat_with) {
+                if (username.startsWith(':')) continue; // internal dashboard name, not an in-game player
                 // Owner rule: never public chat; replies to Banzai1943 go by private /msg only.
                 if (username === 'Banzai1943') this.bot.chat('/msg Banzai1943 ' + message.slice(0, 200));
                 else this.bot.whisper(username, message);
             }
+            // Replies aimed at the dashboard (ADMIN / system / none): show them in the MindServer UI and log them.
+            console.log('[reply] dashboard: ' + message.slice(0, 240));
+            sendOutputToServer(this.name, message);
         }
         else {
             if (settings.speak) {
