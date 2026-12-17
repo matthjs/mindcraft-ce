@@ -176,7 +176,9 @@ export function initBot(username) {
 
     enableFabricRegistrySync(bot);
 
-    throttlePositionPackets(bot);
+    if (!options.version || !minecraftData(options.version)?.supportFeature("sendsClientTickEndPacket")) {
+        throttlePositionPackets(bot);
+    }
 
     // Suppress PartialReadError for non-critical packets
     // Paper servers sometimes send packets that node-minecraft-protocol

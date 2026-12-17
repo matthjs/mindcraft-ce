@@ -120,7 +120,7 @@ const settings = {
 
     // Memory is saved automatically. true restores it on startup; false starts a fresh conversation.
     "load_memory": false,
-    "init_message": "Respond with hello world and your name", // sends to all on spawn
+    "init_message": "", // sends to all on spawn
     "only_chat_with": [], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,
