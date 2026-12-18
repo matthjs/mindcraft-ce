@@ -256,25 +256,12 @@ export class Agent {
                 else {
                     this._publicReplyTo?.delete(username);
                 }
-                if (whisper) {
-                    // Guarantee: if no reply goes out within 20 s, confirm receipt privately.
-                    const asked = Date.now(), who = username, text = String(message).slice(0, 60);
-                    this._lastReplyAt ??= {};
-                    setTimeout(() => {
-                        if ((this._lastReplyAt[who] || 0) < asked) {
-                            console.log('[reply] fallback ack to ' + who);
-                            this.bot.chat('/msg ' + who + ' Got your message ("' + text.replace(/[\r\n]/g, ' ') + '") - working on it.');
-                            this._lastReplyAt[who] = Date.now();
-                        }
-                    }, 20000);
-                }
                 if (whisper && isOwner(username)) {
                     // Plain "stop"/"cancel" from an owner stops the current task (the order prefix would hide it from the stop check).
                     if (/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(String(message).trim())) message = '!stop';
-                    // A question is answered in the reply text (which is sent privately to the asker), not acted on.
-                    else if (looksLikeQuestion(message)) message = `[Private message to Herobrine from ${username} (your owner). This is a QUESTION, not a job: write the answer itself in the reply text of your next response - that text is sent to ${username} as a private message. Answer briefly first, then carry on with your work. Do not use a tool to send the message.] ${message}`;
-                    // A private message from an owner is a real instruction: act on it with your tools, then reply privately.
-                    else message = `[Private message to Herobrine from ${username} (your owner). This is an order: carry it out yourself right now by calling your native tools. Do NOT reply with a plan, text/pseudo-code such as placeBlockAt(...), or a request for confirmation - the order is the confirmation. Keep calling tools until the work is done, then reply briefly to ${username}.] ${message}`;
+                    // One framing for every owner message: your reply text is the answer that is sent back to them.
+                    // If it asks something, answer it there; if it asks for something to be done, do it with the tools.
+                    else message = `[Private message to Herobrine from ${username} (your owner). Your reply text is sent to ${username} as a private message. If this asks you something (a question, your status, your plan), answer it briefly in the reply text of your next response right away. If it asks you to do something, carry it out yourself right now with your native tools - no plan text, pseudo-code or confirmation request - and reply briefly to ${username} when done.] ${message}`;
                 }
                 if (whisper && !isOwner(username)) {
                     // Other players may chat, but only the owners give orders.
@@ -574,7 +561,6 @@ export class Agent {
         if (isPlayer) {
             // Otherwise never public chat: reply privately to whoever spoke, in pieces /msg can carry.
             console.log('[reply] /msg ' + to_player + ': ' + message.slice(0, 300));
-            this._lastReplyAt ??= {}; this._lastReplyAt[to_player] = Date.now();
             for (let i = 0; i < message.length && i < 800; i += 200) {
                 this.bot.chat('/msg ' + to_player + ' ' + message.slice(i, i + 200));
             }
