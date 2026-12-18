@@ -507,5 +507,12 @@ export function getBiomeName(bot) {
     const biomeId = bot.world.getBiome(bot.entity.position);
     // The game data may have no entry for this biome (a server newer than the data, for one). The bot's
     // status is built from this on every prompt, so an error here stops it from answering at all.
-    return mc.getAllBiomes()[biomeId]?.name ?? 'unknown';
+    const biome = mc.getAllBiomes()[biomeId];
+    if (!biome) return 'unknown';
+    // Behind ViaProxy a newer server's biome id can resolve to a biome from another dimension
+    // (e.g. soul_sand_valley returned in the overworld on 26.3): report unknown instead of misleading the model.
+    const dimensions = { overworld: 'overworld', the_nether: 'nether', nether: 'nether', the_end: 'end', end: 'end' };
+    const dimension = dimensions[String(bot.game?.dimension ?? '').replace(/^minecraft:/, '')];
+    if (dimension && biome.dimension && biome.dimension !== dimension) return 'unknown';
+    return biome.name;
 }
