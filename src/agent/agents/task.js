@@ -42,6 +42,7 @@ export class TaskAgent {
     async runLoop(history,prompt=null,conversation=true,shouldInterrupt=()=>false,maxSteps=settings.agent_max_steps??50) {
         if(!Number.isSafeInteger(maxSteps)||maxSteps<1) throw new Error('agent_max_steps must be a positive integer');
         let usedTool=false,noTools=0;
+        let recentFailure=null; // last tool that failed, for breaking repeated-failure loops
         let executed=0;
         const callLimit=settings.agent_max_tool_calls??80;
         const batchLimit=settings.max_tool_calls_per_response??12;
@@ -147,6 +148,12 @@ export class TaskAgent {
                     if(this.cancelJob||shouldInterrupt()) break;
                     this.lastResults.push({name:call.name,...result,...(snapshot ? {text:recordedContent} : {})});this.lastResults=this.lastResults.slice(-8);
                     if(!control) await narrator.afterTool(result,call);
+                    // A small model repeats a failing call ("digDown" at a drop, again and again). Tell it plainly.
+                    if(result.status==='failed'||result.status==='blocked') {
+                        recentFailure=recentFailure?.name===call.name?{name:call.name,count:recentFailure.count+1}:{name:call.name,count:1};
+                        if(recentFailure.count>=2)
+                            history.push({role:'system',content:`${call.name} failed again: ${content.slice(0,300)} Do not repeat this same action - move elsewhere or use a different tool to get past it.`});
+                    } else recentFailure=null;
                     if(handoff) break;
                 }
                 await this.agent.history?.save();

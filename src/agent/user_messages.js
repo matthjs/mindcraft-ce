@@ -57,6 +57,8 @@ export function problemMessage(result = {}, call) {
     if (movement(call)) return "I couldn't reach that spot.";
     if (call?.name === 'collectBlocks') return /no reachable|not found|no .* nearby/i.test(result.blocker || result.text || '')
         ? `I couldn't find more ${resource(call)} nearby.` : `I'm having trouble gathering ${resource(call)}.`;
+    if (call?.name === 'digDown') return /drop below|lava|water/i.test(result.text || '')
+        ? "I can't dig straight down here - there's a drop below. Trying a different spot." : "I couldn't dig down here.";
     if (call?.name === 'craftRecipe') return "I couldn't finish crafting that yet.";
     if (call?.name === 'smeltItem') return "I couldn't finish smelting that yet.";
     return "I couldn't finish that step.";
