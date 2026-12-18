@@ -42,7 +42,7 @@ export class TaskAgent {
     async runLoop(history,prompt=null,conversation=true,shouldInterrupt=()=>false,maxSteps=settings.agent_max_steps??50) {
         if(!Number.isSafeInteger(maxSteps)||maxSteps<1) throw new Error('agent_max_steps must be a positive integer');
         let usedTool=false,noTools=0;
-        let recentFailure=null,stuck=false; // last tool that failed, for breaking repeated-failure loops
+        let recentFailure=null,recentCall=null,stuck=false; // loop detection: repeated failing calls, repeated identical calls
         let executed=0;
         const callLimit=settings.agent_max_tool_calls??80;
         const batchLimit=settings.max_tool_calls_per_response??12;
@@ -155,6 +155,14 @@ export class TaskAgent {
                             history.push({role:'system',content:`${call.name} failed again: ${content.slice(0,300)} Do not repeat this same action - move elsewhere or use a different tool to get past it.`});
                         if(recentFailure.count>=4) stuck=true; // stop burning steps on an identical failing call
                     } else recentFailure=null;
+                    // A call that reports success without changing anything ("useOn" right-clicks) can loop too.
+                    const signature=`${call.name}:${JSON.stringify(call.arguments)}`;
+                    if(recentCall?.signature===signature&&recentCall.content===content) recentCall.count++;
+                    else recentCall={signature,content,count:1};
+                    if(recentCall.count>=3) {
+                        history.push({role:'system',content:`You already did ${call.name} with these arguments ${recentCall.count} times and got the same result: ${content.slice(0,200)} It is not helping - do something different.`});
+                        if(recentCall.count>=6) stuck=true;
+                    }
                     if(handoff) break;
                 }
                 await this.agent.history?.save();
