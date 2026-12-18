@@ -1,6 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
-import { collectBlocks } from './mining.js';
+import { collectBlocks, isUnripeCrop } from './mining.js';
 import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '../action_context.js';
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
@@ -509,6 +509,9 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
         afterBreak: () => autoLight(bot),
         liquid: block => useToolOnBlock(bot, 'bucket', block), exclude,
     });
+    // Unripe crops in the protected base are filtered out before collectBlocks sees them, so say why.
+    if (/No reachable/.test(result.text) && world.getNearestBlocksWhere(bot, b => b.name === mc.normalizeMinecraftName(blockType) && isUnripeCrop(b), 32, 1).length)
+        result.text = result.text.replace(/No reachable \S+ found nearby\./, `The ${blockType} nearby is not fully grown yet and cannot be harvested now; get food elsewhere (animals, base chests) and come back later.`);
     log(bot, result.text);
     return result;
 }
