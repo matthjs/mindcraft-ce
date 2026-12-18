@@ -1482,6 +1482,11 @@ export async function goToGoal(bot, goal) {
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
     for (const movements of [nonDestructiveMovements, destructiveMovements]) {
         movements.exclusionAreasBreak?.push(block => (walkStopsAt(bot, block) ? 100 : 0));
+        // Both default to sprinting and parkour: the executor sprint-jumps along ordinary nodes too (not only
+        // parkour ones), and near a drop the extra speed carries the bot past the node and off the edge; parkour
+        // nodes jump gaps that may be a ravine mouth. Walk: it is the only way a planned path can be trusted.
+        movements.allowSprinting = false;
+        movements.allowParkour = false;
     }
 
     let final_movements = destructiveMovements;
@@ -1498,7 +1503,14 @@ export async function goToGoal(bot, goal) {
         if (destructivePath?.status === 'success') {
             log(bot, `Found destructive path.`);
         } else {
-            log(bot, `Path not found (non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s), attempting to navigate anyway using destructive movements.`);
+            // No path: do NOT fall through to goto(). goto() searches in slices and walks every partial path it
+            // gets back while thinking (the closest node found so far, aimed straight at the goal), so a failed
+            // search turned into a blind walk across whatever terrain lies between here and the goal - that is
+            // how the bot walked off a ravine rim and died (26-block fall, -234,63,255). Fail here and let the
+            // model choose a closer waypoint instead.
+            const status = `non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s`;
+            log(bot, `No path found (${status}). Not moving; pick a closer waypoint or another route.`);
+            throw new Error(`No path to the goal was found (${status}).`);
         }
     }
 

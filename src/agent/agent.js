@@ -513,27 +513,52 @@ export class Agent {
     }
 
     // Public chat, separate from the owner conversation / plan / tools: one short request with the public_chat
-    // prompt and the last lines of public chat answers the line, in Herobrine's voice, or SKIP. Nothing goes into
-    // the task history and no action is started or stopped.
+    // prompt answers the new lines in Herobrine's voice, or SKIPs. Nothing goes into the task history and no
+    // action is started or stopped.
+    // Every line is kept with who said it (players and the bot itself), so the model sees the conversation in
+    // order and knows exactly who it is answering. Lines arriving while a reply is being composed are answered
+    // together in the next turn of the loop - one reply per turn, never a stale snapshot per message.
     async publicChatReply(username, message) {
-        this._publicLog ??= [];
-        this._publicLog.push(`${username}: ${String(message).slice(0, 200)}`);
-        if (this._publicLog.length > 10) this._publicLog = this._publicLog.slice(-10);
-        const lines = [...this._publicLog];
-        // one reply at a time, in arrival order
-        this._publicChain = (this._publicChain ?? Promise.resolve()).then(async () => {
-            const content = `Recent public chat:\n${lines.join('\n')}\n\nAnswer the last line only, or answer exactly SKIP.`;
+        this._publicLog ??= []; // { from, text, seen } oldest first
+        this._publicLog.push({ from: username, text: String(message).slice(0, 200), seen: false });
+        this._trimPublicLog();
+        if (this._publicChain) return this._publicChain; // the running loop will pick the new line up
+        this._publicChain = this._publicLoop().catch(error => console.warn('Public chat reply:', error.message))
+            .finally(() => { this._publicChain = null; });
+        return this._publicChain;
+    }
+
+    _trimPublicLog() {
+        if (this._publicLog.length > 12) this._publicLog = this._publicLog.slice(-12);
+    }
+
+    async _publicLoop() {
+        for (;;) {
+            const fresh = this._publicLog.filter(entry => !entry.seen);
+            if (!fresh.length) return;
+            const chat = this._publicLog.map(entry => `${entry.from}: ${entry.text}`).join('\n');
+            const newLines = fresh.map(entry => `${entry.from}: ${entry.text}`).join('\n');
+            const newest = fresh[fresh.length - 1];
+            for (const entry of fresh) entry.seen = true;
+            const content = `Chat log so far (oldest first, "Name: text"; ${this.name} is you):\n${chat}\n\n`
+                + `New lines (the only ones you may answer):\n${newLines}\n\n`
+                + `The newest line is from ${newest.from}. If one of the new lines is meant for you, answer that player and `
+                + `address them by name; otherwise answer exactly SKIP. One short line only.`;
             // state:false: the bot's live state (position, inventory, nearby blocks) is never sent with public chat.
             const [answer] = await this.prompter.handleRequest('public', [{ role: 'user', content }], [], null, { state: false });
             const reply = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '')
                 .split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].trim()
                 .replace(new RegExp(`^(?:${String(this.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|Herobrine)\\s*:\\s*`, 'i'), '').trim();
-            if (!reply || /^\W*skip\W*$/i.test(reply)) return;
-            console.log('[reply] public: ' + reply.slice(0, 240));
-            this.bot.chat(reply.replaceAll('\n', ' ').slice(0, 240));
+            if (!reply || /^\W*skip\W*$/i.test(reply)) continue;
+            const line = reply.replaceAll('\n', ' ').slice(0, 240);
+            console.log('[reply] public: ' + line);
+            this.bot.chat(line);
             sendOutputToServer(this.name, reply);
-        }).catch(error => console.warn('Public chat reply:', error.message));
-        await this._publicChain;
+            // Keep the bot's own line in the log so the next answer has the conversation in order; seen: it is
+            // never something to answer.
+            this._publicLog.push({ from: this.name, text: line, seen: true });
+            this._trimPublicLog();
+        }
     }
 
     async routeResponse(to_player, message) {
