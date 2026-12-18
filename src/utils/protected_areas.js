@@ -42,13 +42,6 @@ Movements.prototype.safeToBreak = function (block) {
     return safeToBreak.call(this, block);
 };
 
-// Nor may a path build over the base to climb out (a 1x1 tower of dirt/cobblestone, a block bridging a gap):
-// the way out is the door. The pathfinder drops any move whose cost passes 100, and this adds 100.
-const exclusionPlace = Movements.prototype.exclusionPlace;
-Movements.prototype.exclusionPlace = function (block) {
-    return exclusionPlace.call(this, block) + (isProtected(block?.position) ? 100 : 0);
-};
-
 // Wraps a bot method that mineflayer plugins assign after login, whenever it is (re)assigned.
 function guardMethod(bot, name, check, after = null) {
     let guarded;
