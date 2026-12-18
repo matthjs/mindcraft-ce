@@ -8,6 +8,7 @@ MODEL="$MODEL_DIR/Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf"
 TEMPLATE="$HOME/programming/mindcraft-ce/scripts/qwen4-chat-template.jinja"
 exec "$LLAMA" \
   -m "$MODEL" \
+  --mmproj "$MODEL_DIR/mmproj-BF16.gguf" --image-max-tokens 1024 \
   -c 131072 -np 1 -ngl 99 -fa on -ctk q4_0 -ctv q4_0 \
   --jinja --chat-template-file "$TEMPLATE" --alias qwen4 \
   --lazy-mode off --load-mode none -ot "per_layer_token_embd\.weight=CPU" \

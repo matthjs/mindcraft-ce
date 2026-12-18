@@ -152,9 +152,9 @@ const settings = {
     // Allows generated executable code (newAction/executeCode/augments) with host access.
     // Ordinary mining, crafting and building tools work while this is false.
     "allow_insecure_coding": false,
-    "allow_vision": false, // allows vision model to interpret screenshots as inputs
+    "allow_vision": true, // allows vision model to interpret screenshots as inputs
     "building_tools": false, // enable building inspection, explicit block states and non-destructive walking
-    "native_vision": false, // enable native tool image input when vision is allowed
+    "native_vision": true, // enable native tool image input when vision is allowed
     "max_context_building_inspections": 2, // full recent building snapshots attached per active tool request (0-20); profiles may override
     "max_context_images": 4, // maximum recent images per tool conversation (0-8); also controls screenshot retention
     "vision_image_width": 800, // screenshot width in pixels

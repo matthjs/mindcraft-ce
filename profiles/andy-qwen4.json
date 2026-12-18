@@ -11,6 +11,9 @@
             "repeat_penalty": 1.0,
             "min_p": 0,
             "max_tokens": 4096
+        },
+        "capabilities": {
+            "tool_image_input": true
         }
     },
     "embedding": false,

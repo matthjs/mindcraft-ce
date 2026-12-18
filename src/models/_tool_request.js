@@ -69,7 +69,8 @@ export function supportsNativeTools(provider) {
 }
 
 export function supportsToolImages(provider) {
-    if (provider?.constructor?.prefix !== 'qwen') return false;
+    // Qwen (DashScope) and local OpenAI-compatible servers (llama.cpp with an mmproj) when the profile says so.
+    if (!['qwen', 'lmstudio'].includes(provider?.constructor?.prefix)) return false;
     return provider.capabilities?.tool_image_input === true;
 }
 
