@@ -1,4 +1,5 @@
 import { History } from './history.js';
+import { readFileSync } from 'fs';
 import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
@@ -164,6 +165,25 @@ export class Agent {
                 process.exit(0);
             }
         });
+    }
+
+    // A death stops the running job. If a plan is still open, carry on after respawning: first deal with what
+    // killed the bot (food, health, danger), then the plan. At most 3 times per 30 minutes, so it can't loop.
+    _resumeAfterDeath(deathMessage) {
+        let plan = '';
+        try { plan = readFileSync(`./bots/${this.name}/plan.md`, 'utf8').trim(); } catch {}
+        if (!plan) return;
+        const now = Date.now();
+        this._deathResumes = (this._deathResumes || []).filter(t => now - t < 30 * 60 * 1000);
+        if (this._deathResumes.length >= 3) {
+            console.log('[death] not resuming: 3 deaths in 30 min');
+            return;
+        }
+        this._deathResumes.push(now);
+        setTimeout(() => {
+            this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
+                .catch(error => console.warn('Resume after death failed:', error.message));
+        }, 5000).unref?.();
     }
 
     async _setupEventHandlers(save_data, init_message) {
@@ -599,7 +619,10 @@ export class Agent {
                 const dimension = this.bot.game.dimension;
                 const note = `You died at position ${death_pos_text || "unknown"} in the ${dimension} dimension with the final message: '${message}'. Your place of death is saved as 'last_death_position'. Previous actions were stopped.`;
                 try {
-                    if (this.agentSystem) await this.agentSystem.recordWorldEvent(note);
+                    if (this.agentSystem) {
+                        await this.agentSystem.recordWorldEvent(note);
+                        this._resumeAfterDeath(message);
+                    }
                     else await this.handleMessage('system', `${note} You have respawned and can return if needed.`);
                 } catch (error) {
                     console.error('Error handling death message:', error);
