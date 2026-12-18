@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { BrainAgent, brainTools } from './brain.js';
 import { validateArguments } from './structured.js';
@@ -140,7 +141,25 @@ export class AgentSystem {
         }
         requeue();
         if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
-        await this.agent.history.save();return result.usedTool;
+        await this.agent.history.save();
+        if(!interrupted()&&result.usedTool&&!result.blocked) this.continuePlan();
+        return result.usedTool;
+    }
+    // A turn can end on a chat reply while the job in <task_plan> is not finished (e.g. after answering a side
+    // question). Carry on with the plan; stop after 2 continues that did not change the plan, so a forgotten
+    // plan cannot loop forever.
+    continuePlan() {
+        let plan='';
+        try { plan=readFileSync(`./bots/${this.agent.name}/plan.md`,'utf8').trim(); } catch {}
+        if(!plan||!/\[ \]|^\s*\d+\.(?!\s*\[x\])/im.test(plan)) { this.planContinues=0;this.lastPlan=null;return; }
+        this.planContinues=plan===this.lastPlan?(this.planContinues||0)+1:0;
+        this.lastPlan=plan;
+        if(this.planContinues>=2) { console.log('[plan] not continuing: plan unchanged after 2 continues'); return; }
+        const generation=this.generation;
+        setTimeout(()=>{
+            if(generation!==this.generation||this.task?.is_running||this.inboxTurn) return;
+            this.handleMessage('system','Your <task_plan> still has unfinished steps. Continue the job now. If it is really finished or impossible, clear the plan with updatePlan and tell the owner briefly.',()=>false).catch(error=>console.warn('Plan continue failed:',error.message));
+        },3000).unref?.();
     }
     async assess(source,message,interrupted=()=>false,attempt=0,steps=0) {
         const decision=await this.brain.processRequest(source,message);
@@ -332,7 +351,9 @@ export class AgentSystem {
             // not on a finished reply: carry on instead of waiting for the owner to say "continue".
             const turns=this.agent.history?.getHistory?.()||[];
             const last=turns[turns.length-1];
-            if(last&&last.role!=='assistant') {
+            let openPlan='';
+            try { openPlan=readFileSync(`./bots/${this.agent.name}/plan.md`,'utf8').trim(); } catch {}
+            if(last&&(last.role!=='assistant'||openPlan)) {
                 const speaker=String([...turns].reverse().find(t=>t.role==='user')?.content||'').match(/^([A-Za-z0-9_]{3,16}): /)?.[1];
                 if(['Banzai1943','John_Cover'].includes(speaker)) this.agent.last_sender=speaker;
                 setTimeout(()=>{this.handleMessage('system','The bot restarted mid-task and reloaded its memory. Continue the unfinished task from the conversation history without repeating steps that are already done.',()=>false).catch(error=>console.warn('Resume after restart failed:',error.message));},3000).unref?.();
