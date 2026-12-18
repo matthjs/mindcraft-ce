@@ -194,6 +194,7 @@ const settings = {
     "topography_perception_timeout_ms": 1500, // settings.js only
 
     "log_all_prompts": false, // log ALL prompts to file
+    "trace_logging": true, // debug logs for analysis: bots/<name>/trace.jsonl (model steps, tool calls, messages, deaths) and bots/<name>/reasoning.log (thinking)
 };
 
 export default settings;

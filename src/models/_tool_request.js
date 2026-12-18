@@ -1,3 +1,4 @@
+import settings from '../agent/settings.js';
 import { trace } from '../utils/trace.js';
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 // Separate from sendRequest: develop's text, vision and embedding contracts stay intact.
@@ -211,8 +212,9 @@ export async function sendToolRequest(provider, turns, systemMessage, tools = []
 }
 
 // Debug trace of the model's thinking next to what it did: bots/Herobrine/reasoning.log
-// (gitignored), trimmed to the last ~2 MB. Read it to check why the bot acts the way it does.
+// (gitignored), trimmed to the last ~2 MB. Only when settings.trace_logging is true. Read it to check why the bot acts the way it does.
 function logReasoning(message, [text, calls]) {
+    if (!settings.trace_logging) return;
     try {
         const reasoning = String(message.reasoning_content || '').trim();
         if (!reasoning && !calls?.length && !text) return;
