@@ -20,13 +20,13 @@ export function isProtected(pos) {
 // Harvesting ripe crops is normal farm use, not breaking the base - except next to villagers (breeder food).
 const CROPS = { wheat: 7, carrots: 7, potatoes: 7, beetroots: 3, melon: null, pumpkin: null, sweet_berry_bush: 2, cocoa: 2 };
 export function isHarvestable(bot, block) {
-    if (!block || !(block.name in CROPS)) return false;
+    if (!block?.position || !(block.name in CROPS)) return false;
     const ripe = CROPS[block.name];
     if (ripe !== null) {
         const p = block.getProperties?.() ?? {};
         if (Number(p.age) < ripe) return false;
     }
-    return !Object.values(bot?.entities ?? {}).some(e => e.name === 'villager' && e.position.distanceTo(block.position) <= 8);
+    return !Object.values(bot?.entities ?? {}).some(e => e.name === 'villager' && e.position && e.position.distanceTo(block.position) <= 8);
 }
 
 const safeToBreak = Movements.prototype.safeToBreak;

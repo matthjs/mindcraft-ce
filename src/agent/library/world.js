@@ -522,5 +522,6 @@ export function isVillagerBed(bot, bed) {
     /**
      * A bed with a villager within 8 blocks belongs to the villagers (breeders, trading halls): leave it to them.
      **/
-    return Object.values(bot.entities).some(e => e.name === 'villager' && e.position.distanceTo(bed.position) <= 8);
+    if (!bed?.position) return false; // findBlocks first matches block types without a position
+    return Object.values(bot.entities).some(e => e.name === 'villager' && e.position && e.position.distanceTo(bed.position) <= 8);
 }
