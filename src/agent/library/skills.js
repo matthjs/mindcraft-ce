@@ -2007,7 +2007,7 @@ export async function goToBed(bot) {
     };
     const [found] = world.getNearestBlocksWhere(bot, freeBed, 32, 1);
     if (!found) {
-        log(bot, `Could not find a bed to sleep in.`);
+        log(bot, `No free bed of your own within 32 blocks (beds near villagers are theirs and never count). Do not retry goToBed tonight: wait out the night inside the base doing safe work, and get your own bed (3 wool + 3 planks) by day.`);
         return false;
     }
     const loc = found.position;
