@@ -1482,6 +1482,15 @@ export function pathRetryBudget(budgetMs) {
     return Math.min(20000, Math.max(budgetMs * 3, 10000));
 }
 
+// The unstuck mode interrupts any action after 20 s without the bot reaching a new block (modes.js). A route
+// search can legitimately think longer than that without the bot moving (budgets up to 20 s, plus a retry),
+// and digging a staircase out of a cave is slow by hand, so those skills count themselves here and the mode
+// stands aside instead of cancelling the action with moveAway.
+let navigationWork = 0;
+export function isDoingNavigationWork() {
+    return navigationWork > 0;
+}
+
 export async function goToGoal(bot, goal) {
     assertActionOwner(bot);
     /**
@@ -1489,7 +1498,13 @@ export async function goToGoal(bot, goal) {
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {pf.goals.Goal} goal, the goal to navigate to.
      **/
+    navigationWork++;
+    try {
+        return await goToGoalForReal(bot, goal);
+    } finally { navigationWork--; }
+}
 
+async function goToGoalForReal(bot, goal) {
     if (bot.interrupt_code) return false;
 
     const nonDestructiveMovements = new pf.Movements(bot);
@@ -2610,7 +2625,7 @@ function canDigStaircaseStep(bot, feet, [dx, dz]) {
 async function digStaircaseUp(bot, maxSteps = 96) {
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     let last = null, dug = 0;
-    bot.modes?.pause?.('unstuck'); // digging by hand takes seconds per block; do not "move away" mid-step
+    navigationWork++; // digging by hand takes seconds per block; do not let unstuck "move away" mid-step
     try {
         for (let step = 0; step < maxSteps; step++) {
             if (bot.interrupt_code) return false;
@@ -2649,7 +2664,7 @@ async function digStaircaseUp(bot, maxSteps = 96) {
         log(bot, `Still underground after digging ${dug} blocks; stopping.`);
         return false;
     } finally {
-        bot.modes?.unpause?.('unstuck');
+        navigationWork--;
     }
 }
 

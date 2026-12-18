@@ -120,6 +120,8 @@ const modes_list = [
             if (agent.isIdle() || !agent.actions.executing || agent.actions.handlesStuck) return;
             // These actions handle their own stuck detection without teleporting.
             if (['action:walkToCoordinates', 'action:observeFrom'].includes(agent.actions.currentActionLabel)) return;
+            // A route search or a dig-out may stand still for longer than this wait without being stuck.
+            if (skills.isDoingNavigationWork()) return;
             const bot = agent.bot;
             agent.actions.progress?.observe(bot);
             if (!agent.actions.progress || agent.actions.progress.healthy(this.max_stuck_time*1000)) return;
