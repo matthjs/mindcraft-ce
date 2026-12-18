@@ -60,7 +60,7 @@ const settings = {
     // Brain checks active work at this interval; it does not poll when idle. 0 disables timed checks.
     "brain_check_in_seconds": 60,
     // Maximum wait for a native model response before the request is stopped.
-    "request_timeout_seconds": 120,
+    "request_timeout_seconds": 180, // 4096 max output tokens at ~55 t/s plus a queued memory summary stays under this
 
     // Brain can choose a Task model from your configured list for each assigned task.
     // Requires Brain mode. This is separate from the decision service below.
@@ -120,7 +120,7 @@ const settings = {
     "log_module_levels": {},
 
     // Memory is saved automatically. true restores it on startup; false starts a fresh conversation.
-    "load_memory": false,
+    "load_memory": true, // keep the conversation/memory across bot restarts
     "init_message": "", // sends to all on spawn
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
