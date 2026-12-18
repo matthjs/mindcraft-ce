@@ -522,8 +522,11 @@ export class Agent {
         // one reply at a time, in arrival order
         this._publicChain = (this._publicChain ?? Promise.resolve()).then(async () => {
             const content = `Recent public chat:\n${lines.join('\n')}\n\nAnswer the last line only, or answer exactly SKIP.`;
-            const [answer] = await this.prompter.handleRequest('public', [{ role: 'user', content }], []);
-            const reply = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].trim();
+            // state:false: the bot's live state (position, inventory, nearby blocks) is never sent with public chat.
+            const [answer] = await this.prompter.handleRequest('public', [{ role: 'user', content }], [], null, { state: false });
+            const reply = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '')
+                .split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].trim()
+                .replace(new RegExp(`^(?:${String(this.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|Herobrine)\\s*:\\s*`, 'i'), '').trim();
             if (!reply || /^\W*skip\W*$/i.test(reply)) return;
             console.log('[reply] public: ' + reply.slice(0, 240));
             this.bot.chat(reply.replaceAll('\n', ' ').slice(0, 240));

@@ -354,7 +354,7 @@ export class Prompter {
 
     // Only experimental callers use the structured contract. Text/vision/memory callers
     // retain develop's string return value and provider behavior.
-    async handleRequest(source, messages = [], tools = [], response_format = null) {
+    async handleRequest(source, messages = [], tools = [], response_format = null, options = {}) {
         const templates = { brain: 'brain_agent', rp: 'rp_agent', conversation: 'conversing', public: 'public_chat' };
         const key = templates[source];
         if (!key) throw new Error(`Unknown request source: ${source}`);
@@ -373,7 +373,7 @@ export class Prompter {
         }
         if (source === 'brain' && this.model_selection.enabled) prompt += '\nTask model choices: ' + JSON.stringify(
             (this.model_selection.models || []).filter(m => m.enabled !== false).map(m => ({id:m.id,notes:m.notes,scores:m.scores})));
-        return await this.requestTools(messages, prompt, tools, response_format, model, source, { fresh: layout.fresh, examples });
+        return await this.requestTools(messages, prompt, tools, response_format, model, source, { fresh: layout.fresh, examples, ...options });
     }
 
     selectTaskModel(id) {
@@ -392,10 +392,12 @@ export class Prompter {
     // `fresh`: the parts of the prompt's template it sends in the fresh block (layoutRequest), with the stats and
     // inventory; `examples` fills them in.
     async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task',
-        { fresh = [], examples = null } = {}) {
+        { fresh = [], examples = null, state = true } = {}) {
         const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(role) || 0;
         await this.checkCooldown();
-        const requestMessages = await this.withFresh(messages, freshParts(fresh, TOOL_STATE), examples);
+        // `state: false` leaves the live bot state (position, inventory, nearby blocks) out of the request:
+        // public chat must not see where the bot is or what it carries.
+        const requestMessages = await this.withFresh(messages, freshParts(fresh, ...(state ? [TOOL_STATE] : [])), examples);
         if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) throw new Error('Request cancelled');
         const seconds = this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120;
         if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('request_timeout_seconds must be positive');
