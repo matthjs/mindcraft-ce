@@ -1,3 +1,4 @@
+import { trace } from '../utils/trace.js';
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 // Separate from sendRequest: develop's text, vision and embedding contracts stay intact.
 import { randomUUID } from 'node:crypto';
@@ -202,6 +203,9 @@ export async function sendToolRequest(provider, turns, systemMessage, tools = []
     if (choice.message.refusal) throw new Error(`Provider declined completion: ${choice.message.refusal}`);
     const normalized = normalizeToolResponse(choice.message.content, choice.message.tool_calls);
     logReasoning(choice.message, normalized);
+    trace('model', { role, thinking: String(choice.message.reasoning_content || ''), reply: String(normalized[0] || ''),
+        calls: (normalized[1] || []).map(c => ({ name: c.name, args: c.arguments })), usage: response.usage ?? null,
+        timings: response.timings ?? null, finish: choice.finish_reason });
     if (nativeVision && choice.message.reasoning_content != null) for (const call of normalized[1]) call.reasoning_content = choice.message.reasoning_content;
     return normalized;
 }

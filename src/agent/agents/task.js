@@ -1,3 +1,4 @@
+import { trace } from '../../utils/trace.js';
 import { executeTool, getToolDefinitions, isToolAction } from '../commands/tool_registry.js';
 import { toolCallMessage, supportsToolImages } from '../../models/_tool_request.js';
 import settings from '../settings.js';
@@ -120,9 +121,12 @@ export class TaskAgent {
                             await narrator.beforeTool(call);
                             this.agent.self_prompter?.handleUserPromptedCmd(this.source==='system'||this.source===this.agent.name,isToolAction(this.agent,call.name));
                             console.log(`[TaskAgent] Calling tool ${call.name}`,call.arguments);
+                            call._t0=Date.now();
                             result=asToolResult(await executeTool(this.agent,call.name,call.arguments));usedTool=true;
                         }
                     } catch(error) {result=toolResult('failed',error.message,error.code||'error');}
+                    trace('tool',{step,name:call.name,args:call.arguments,status:result?.status,code:result?.code,ms:call._t0?Date.now()-call._t0:0,
+                        result:String(result?.text??'').slice(0,1500),pos:this.agent.bot?.entity?.position?.floored?.(),health:this.agent.bot?.health,food:this.agent.bot?.food});
                     if(this.cancelJob||shouldInterrupt()) break;
                     const currentModel = conversation ? this.agent.prompter.chat_model : (this.model || this.agent.prompter.task_model || this.agent.prompter.chat_model);
                     if (visionSettings(this.agent.prompter.profile, settings).nativeVision && result.attachments?.length && !supportsToolImages(currentModel)) {

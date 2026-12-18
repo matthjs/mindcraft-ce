@@ -1,4 +1,5 @@
 import { History } from './history.js';
+import { trace, setTraceBot } from '../utils/trace.js';
 import { readFileSync } from 'fs';
 import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
@@ -87,6 +88,7 @@ export class Agent {
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
         if (this.bot._agentRef) this.bot._agentRef.agent = this; // lets bot-level guards message the agent
+        setTraceBot(this.name);
         this.bot.on('mining_progress', ({message}) => this.actions.reportProgress(message));
         // The feed owns the chunk events and the seen ledger (see topography/feed.js).
         this.feed = new Feed(this, { source: this.feedSource });
@@ -200,6 +202,7 @@ export class Agent {
         
         const respondFunc = async (username, message, { fromDashboard = false, whisper = false } = {}) => {
             if (message === "") return;
+            trace('message', { from: username, whisper, fromDashboard, text: String(message).slice(0, 1000) });
             if (username === this.name || username === this.bot?.username) return; // never answer itself
             if (fromDashboard || (whisper && ['Banzai1943','John_Cover'].includes(username))) {
                 // Only an owner's own message can lift the base protection (30 min), never the model.
@@ -612,6 +615,7 @@ export class Agent {
         this.bot.on('messagestr', async (message, _, jsonMsg) => {
             if (jsonMsg.translate && jsonMsg.translate.startsWith('death') && message.startsWith(this.name)) {
                 console.log('Agent died: ', message);
+                trace('death', { message, pos: this.bot.entity?.position?.floored?.() });
                 let death_pos = this.bot.entity.position;
                 this.memory_bank.rememberPlace('last_death_position', death_pos.x, death_pos.y, death_pos.z);
                 let death_pos_text = null;
