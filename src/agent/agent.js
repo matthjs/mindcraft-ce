@@ -1,5 +1,5 @@
 import { History } from './history.js';
-import { setProtectionUnlocked, setGatesUnlocked } from '../utils/protected_areas.js';
+import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
@@ -184,8 +184,6 @@ export class Agent {
                 // Only an owner's own message can lift the base protection (30 min), never the model.
                 if (/\bunlock base\b/i.test(message)) { setProtectionUnlocked(30 * 60 * 1000); console.log('[protect] base UNLOCKED by ' + username + ' for 30 min'); }
                 else if (/\block base\b/i.test(message)) { setProtectionUnlocked(0); console.log('[protect] base locked by ' + username); }
-                if (/\bunlock gates?\b/i.test(message)) { setGatesUnlocked(10 * 60 * 1000); console.log('[protect] gates UNLOCKED by ' + username + ' for 10 min'); }
-                else if (/\block gates?\b/i.test(message)) { setGatesUnlocked(0); console.log('[protect] gates locked by ' + username); }
             }
             if (!fromDashboard) {
                 if (!whisper) {

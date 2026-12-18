@@ -40,8 +40,6 @@ function guardMethod(bot, name, check) {
 }
 
 const PROTECTED_MOBS = new Set(['villager', 'zombie_villager', 'wandering_trader', 'iron_golem']);
-let gatesUnlockedUntil = 0;
-export function setGatesUnlocked(ms) { gatesUnlockedUntil = ms > 0 ? Date.now() + ms : 0; }
 
 export function protectAreas(bot) {
     guardMethod(bot, 'dig', block => {
@@ -51,12 +49,4 @@ export function protectAreas(bot) {
     // Villagers (and their golems) are never hit, whatever the reason.
     guardMethod(bot, 'attack', entity => PROTECTED_MOBS.has(entity?.name) &&
         `Refused: never attack a ${entity.name}. Villagers must not be harmed.`);
-    // Locked gates/doors (settings.locked_gates) may be closed but not opened, unless an owner said "unlock gate".
-    guardMethod(bot, 'activateBlock', block => {
-        const p = block?.position;
-        if (!p || Date.now() < gatesUnlockedUntil) return null;
-        if (!(settings.locked_gates ?? []).some(g => g.x === p.x && g.y === p.y && g.z === p.z)) return null;
-        const open = block.getProperties?.().open;
-        return open === false && `Refused: the ${block.name} at ${p} is locked to keep the villagers in. Leave it closed; only an owner can unlock it.`;
-    });
 }
