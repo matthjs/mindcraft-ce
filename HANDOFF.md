@@ -115,3 +115,11 @@ Quick bench: send a chat completion to `http://127.0.0.1:1234/v1/chat/completion
 - Quick checks: `curl -s http://127.0.0.1:1234/health`, `nvidia-smi --query-gpu=memory.used --format=csv,noheader`, `ss -ltnp | grep -E '1234|8080|3000|25568'`, `grep -a '\[reply\]\|\[askClaude\]\|\[askDeepSeek\]\|chat-signing\|Error' ~/herobrine-setup/bot.log | tail`.
 - llama-server has 1 slot; context is 32k on Andy-4.2 and 128k on Qwen4 (prompts are ~6-9k tokens with 58 tools).
 - If you add new native tools/commands, remember tool names appear to the model without the `!` and are validated against `params` in `src/agent/commands/queries.js` / `tool_registry.js`.
+
+## Evening 2026-12-18: vision + building harness
+- **Vision on:** Qwen4 mmproj (`~/models/qwen4-35b-a3b-abliterated/mmproj-BF16.gguf`, from SC117/Qwen4-35B-A3B-abliterated-UD-GGUF) loaded via `--mmproj ... --image-max-tokens 1024` (VRAM ~22.7 GB, ~120 tok/s, ~1.7 s/image). `allow_vision`/`native_vision` true; profile `capabilities.tool_image_input`; `supportsToolImages` accepts `lmstudio`.
+- **Camera dependency built by hand** (not in git): `node-canvas-webgl` + `gl` need `python` on PATH. Reinstall: `mkdir -p /tmp/pyshim && ln -sf /usr/bin/python3 /tmp/pyshim/python && PATH=/tmp/pyshim:$PATH npm install --no-save --foreground-scripts node-canvas-webgl@0.3.0`.
+- **Building tools:** `saveBlueprint`/`buildBlueprint` (src/agent/library/blueprint.js: boxes, pillars to ground, repeats, block states, resumable, missing-material report), `designStructure` (bridge template from two deck end points), `gatherMaterials` (src/agent/library/materials.js: resolves recipes, gathers logs/stone/coal, smelts, crafts; stops near night).
+- **Survival/autonomy:** `allow_sprinting:false`, dusk warning to head home, bank loot rule, night = do base-side plan steps, silent stuck recovery with an open plan, no failure whispers (`tool_narration: none`), daylight minutes in stats, `consume` refuses non-food.
+- **Current job:** grand bridge east-west along z=284, deck y=108, x -279..-252 via `designStructure`. The bot's own earlier `grand_bridge` was mis-placed in the valley (x -268..-264, z 283..301); it was told to redo it.
+- Screenshot trick for owners: headless Chromium + CDP rewriting the viewer's socket.io `position` packets (scratch script, not committed).
