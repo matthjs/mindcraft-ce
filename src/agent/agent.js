@@ -368,6 +368,7 @@ export class Agent {
                     return false;
                 }
                 if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
+                if (user_command_name === '!stop' && source !== 'system') this.agentSystem?.clearPlan();
                 if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
                 this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
                 if (user_command_name === '!newAction') {

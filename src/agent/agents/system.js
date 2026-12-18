@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { BrainAgent, brainTools } from './brain.js';
 import { validateArguments } from './structured.js';
@@ -22,6 +22,11 @@ export class AgentSystem {
         this.inbox=[];this.inboxTurn=null;
         this.ready=false;this.lastCheck=now();this.retasks=0;this.lastFingerprint='';this.lastSaid=null;
     }
+    // An owner's stop ends the job for good: the open plan would otherwise resume after the next turn or restart.
+    clearPlan() {
+        try { writeFileSync(`./bots/${this.agent.name}/plan.md`,''); } catch {}
+        this.planContinues=0;this.lastPlan=null;
+    }
     cancelTask() {
         this.generation++;this.task.cancelTask();this.queue.clear();clearTimeout(this.wakeTimer);this.wakeTimer=null;
         this.agent.prompter?.cancelPending?.();this.pendingWake=null;
@@ -37,7 +42,7 @@ export class AgentSystem {
         if(maxResponses<=0) return Promise.resolve(false);
         const addressed=message.trim().replace(new RegExp(`^${String(this.agent.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}[, ]+`,'i'),'');
         if(/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(addressed)) {
-            this.cancelTask();
+            this.cancelTask();this.clearPlan();
             return Promise.resolve(this.agent.actions?.stop()).then(async()=>{await this.say(source,'Stopped.');return true;});
         }
         if(!this.agent.prompter.use_brain) {

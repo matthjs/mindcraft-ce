@@ -219,6 +219,18 @@ export const actionsList = [
         })
     },
     {
+        name: '!unequip',
+        description: 'Take off worn armor or empty a hand, moving the item into your inventory (e.g. before giving it away). slot: hand, off-hand, head, torso, legs or feet.',
+        params: {'slot': { type: 'string', description: 'One of: hand, off-hand, head, torso, legs, feet.' }},
+        perform: runAsAction(async (agent, slot) => {
+            const slots = ['hand', 'off-hand', 'head', 'torso', 'legs', 'feet'];
+            if (!slots.includes(slot)) { skills.log(agent.bot, `Unknown slot ${slot}; use one of ${slots.join(', ')}.`); return false; }
+            await agent.bot.unequip(slot);
+            skills.log(agent.bot, `Unequipped ${slot}.`);
+            return true;
+        })
+    },
+    {
         name: '!putInChest',
         description: 'Put the given item in the nearest chest or barrel.',
         params: {
