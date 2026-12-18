@@ -44,6 +44,8 @@ export class Prompter {
         if (xml || this.use_tools) {
             for (const key of ['conversing', 'coding', 'saving_memory', 'bot_responder', 'image_analysis'])
                 promptOverrides[key] = readFileSync(path.join(defaults_dir, promptType, `${key}.xml`), 'utf8');
+            // Public chat has its own small prompt, separate from the owner conversation and the plan.
+            promptOverrides.public_chat = readFileSync(path.join(defaults_dir, 'tools', 'public_chat.xml'), 'utf8');
         }
         if (this.use_brain) {
             for (const key of ['brain_agent', 'rp_agent', 'task_agent', 'executor_agent', 'code_agent'])
@@ -353,7 +355,7 @@ export class Prompter {
     // Only experimental callers use the structured contract. Text/vision/memory callers
     // retain develop's string return value and provider behavior.
     async handleRequest(source, messages = [], tools = [], response_format = null) {
-        const templates = { brain: 'brain_agent', rp: 'rp_agent', conversation: 'conversing' };
+        const templates = { brain: 'brain_agent', rp: 'rp_agent', conversation: 'conversing', public: 'public_chat' };
         const key = templates[source];
         if (!key) throw new Error(`Unknown request source: ${source}`);
         const examples = this.use_tools ? {createExampleMessage: () => Promise.resolve('Use the native function interface, not inline !commands.')} : this.convo_examples;
