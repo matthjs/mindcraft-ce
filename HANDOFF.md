@@ -65,6 +65,7 @@ Windows/WSL shutdown kills the tmux sessions — just rerun the two tmux command
 - `src/agent/commands/queries.js`: two new query tools visible to the model:
   - `askClaude(question)` — runs Claude Code headless on the desktop: `~/.local/bin/claude -p <question> --allowedTools WebSearch,WebFetch --max-turns 6` (cwd = repo), returns the text answer. Verified working (web search). Needs Claude Code logged in on the desktop.
   - `askDeepSeek(question)` — DeepSeek API (`deepseek-chat`) using `DEEPSEEK_API_KEY` from `keys.json` (present on the desktop, gitignored, mode 600 — never commit it). No web access. Verified working.
+- `src/utils/protected_areas.js` + `settings.protected_areas` (base box x -350..-315, y 80..130, z 295..345): blocks there are never broken. `bot.dig` throws, and pathfinder `safeToBreak` (also used by collectBlocks targeting) returns false. Placing is still allowed. An owner message (whisper from Banzai1943/John_Cover or dashboard) containing `unlock base` lifts it for 30 min; `lock base` restores it (handled in `agent.js` respondFunc, so the model cannot unlock it itself). The rule is also in `world_notes.md`.
 - `keys.json` is gitignored; `tmp-admin.mjs` and `scripts/listen.mjs` are untracked leftovers.
 
 ## Game world context (state as of 2026-12-17 evening, on the server — persists across reconnects)
