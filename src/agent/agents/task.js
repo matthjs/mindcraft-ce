@@ -71,9 +71,21 @@ export class TaskAgent {
                 if(this.cancelJob||shouldInterrupt()) break;
                 history.push(toolCallMessage(text,calls));
                 const parsed=parseObject(text),visible=chatText(text);
-                const recorded=[text,...calls.map(c=>`Tool call ${c.name}: ${JSON.stringify(c.arguments)}`)].filter(Boolean).join('\n');
-                if(recorded) await this.agent.history?.add(this.agent.name,recorded);
+                // A small model sometimes copies the recorded call format from its history ("Tool call name: {...}")
+                // as plain text instead of calling the tool. Never relay that to the player: nudge it and retry.
+                const pseudoCall=!calls.length&&/^\s*Tool call\s+[A-Za-z_]\w*\s*:/.test(visible);
+                if(text&&!pseudoCall) await this.agent.history?.add(this.agent.name,text);
+                // Record calls as system notes, not as the assistant's own words, so the model does not imitate them.
+                if(calls.length) await this.agent.history?.add('system',calls.map(c=>`Tool call ${c.name}: ${JSON.stringify(c.arguments)}`).join('\n'));
                 if(this.cancelJob||shouldInterrupt()) break;
+                if(pseudoCall) {
+                    if(noTools<2) {
+                        noTools++;
+                        history.push({role:'user',content:'That was only text. Call the tool now through the native function interface; do not write "Tool call" lines.'});
+                        continue;
+                    }
+                    return {chat_response:"I'm having trouble working out the next step. Please try again shortly.",steps:step,work_done:false,blocked:true,usedTool};
+                }
                 await narrator.assistant(visible,{hasCalls:calls.length>0,question:parsed?.input_from_user_needed===true});
                 let handoff=null;
                 let batchExecuted=0;

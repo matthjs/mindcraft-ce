@@ -11,7 +11,7 @@ It runs the Minecraft bot **Herobrine424318** on `minecraft.svcover.nl` (Java 26
 
 | tmux session | What | Port |
 |---|---|---|
-| `andy` | llama-server + Andy-4.2 (`~/models/andy-4.2/andy-4.2.q8_0.gguf` + `mmproj-BF16.gguf`, 32k ctx, q8 KV, ~11 GB VRAM). Binary built from source in `~/llama.cpp/build/bin/llama-server`. Editor script: `~/herobrine-setup/run-llama-server.sh` (also `scripts/run-llama-server.sh`). | `127.0.0.1:1234` |
+| `andy` | llama-server + Andy-4.2 (`~/models/andy-4.2/andy-4.2.q8_0.gguf` + `mmproj-BF16.gguf`, 32k ctx, q8 KV, reasoning budget 1024, ~11 GB VRAM; files sha256-match `Mindcraft-CE/Andy-4.2-GGUF` on HuggingFace). Binary built from source in `~/llama.cpp/build/bin/llama-server`. Editor script: `~/herobrine-setup/run-llama-server.sh` (also `scripts/run-llama-server.sh`). | `127.0.0.1:1234` |
 | `bot` | ViaProxy 3.5.0 (client 1.21.4 → server 26.3, account index 1 = Herobrine424318, files in `~/herobrine-proxy/`) + Mindcraft (`node main.js --profiles profiles/andy-local.json`). Script: `~/herobrine-setup/run-bot.sh`. | proxy `127.0.0.1:25568`, dashboard `127.0.0.1:8080`, viewer `127.0.0.1:3000` |
 
 ```bash
@@ -46,8 +46,9 @@ Windows/WSL shutdown kills the tmux sessions — just rerun the two tmux command
 ## What this fork changes vs upstream (all in the last commits)
 
 - `settings.js`: MC `1.21.4` via `127.0.0.1:25568` (offline auth), `profiles: ["./profiles/andy-local.json"]`, `only_chat_with: [":local-dashboard:"]`, `init_message: ""`, `render_bot_view: true`. `fair_play` is stock `"off"` (through-wall search allowed, like stock Mindcraft); `allow_insecure_coding` false; loop limits raised (`agent_max_steps` 150, `agent_max_tool_calls` 200) so a whole build fits in one order.
-- `profiles/andy-local.json`: `lmstudio` provider → `http://127.0.0.1:1234/v1`, model `andy-4.2`, Andy sampling (temp 0.6, top_p 0.95, top_k 20, repeat_penalty 1.0, min_p 0), `embedding: false`, `tool_narration: "none"` (no routine progress chatter; final answers and blockers still reported).
-- `scripts/`: `run-llama-server.sh`, `qwen35-chat-template.jinja` (patched Qwen3.5 template: Mindcraft puts fresh-state notes as mid-history `system` messages, which the stock template rejects — llama-server is started with `--chat-template-file`), `run-bot.sh`, `restart-bot.sh`, `send-message.mjs`.
+- `profiles/andy-local.json`: `lmstudio` provider → `http://127.0.0.1:1234/v1`, model `andy-4.2`, Andy sampling (temp 0.6, top_p 0.95, top_k 20, repeat_penalty 1.0, min_p 0), `max_tokens: 2048` (caps runaway generations below the 120 s request timeout), `embedding: false`, `tool_narration: "none"` (no routine progress chatter; final answers and blockers still reported).
+- `src/agent/agents/task.js` + `profiles/defaults/tools/conversing.xml`: tool calls are recorded in history as `system` notes (not as assistant text `Tool call ...`, which the model imitated as plain text); a text-only `Tool call name: {...}` reply is never sent to the player and is retried with a nudge; the prompt forbids writing `Tool call` lines.
+- `scripts/`: `run-llama-server.sh`, `qwen35-chat-template.jinja` (patched Qwen3.5 template: Mindcraft puts fresh-state notes as mid-history `system` messages, which the stock template rejects — llama-server is started with `--chat-template-file`; it is started with `--reasoning-budget 1024 --reasoning-budget-message ...` because the model card warns Andy-4.2 can think for thousands of tokens on building tasks), `run-bot.sh`, `restart-bot.sh`, `send-message.mjs`.
 - `patches/mineflayer+4.39.0.patch`: `physics.js` writes `tick_end` each physics tick for versions with `sendsClientTickEndPacket` (without it 26.3 kicks with `multiplayer.disconnect.invalid_player_movement`) + earlier crafting/digging/fishing sync fixes.
 - `patches/prismarine-viewer+1.33.0.patch`: viewer listens on `127.0.0.1` (IPv6 `*` bind is unreachable through the Windows-hosted SSH port forwarding).
 - `src/utils/mcdata.js`: calls `enableViaProxyChatSigning(bot)`; skips `throttlePositionPackets` for tick_end clients.

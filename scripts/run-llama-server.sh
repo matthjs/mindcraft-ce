@@ -9,5 +9,6 @@ exec "$LLAMA" \
   --mmproj "$MODEL_DIR/mmproj-BF16.gguf" \
   -c 32768 -np 1 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 \
   --jinja --chat-template-file "$TEMPLATE" --alias andy-4.2 \
+  --reasoning-budget 1024 --reasoning-budget-message "Stop thinking. Act now: call the next native tool or give a short answer." \
   --host 127.0.0.1 --port 1234 \
   --temp 0.6 --top-p 0.95 --top-k 20 --repeat-penalty 1.0 --min-p 0
