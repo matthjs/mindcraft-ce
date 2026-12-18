@@ -27,6 +27,20 @@ export class AgentSystem {
         try { writeFileSync(`./bots/${this.agent.name}/plan.md`,''); } catch {}
         this.planContinues=0;this.lastPlan=null;
     }
+    // An owner's new order must not wait behind a long action or get lost when the turn ends: pin it at the top of
+    // <task_plan> (open, so the plan loop keeps at it until the model rewrites the plan) and cut the running action
+    // short, so the order is read at the next step. Quick questions (short, or ending in '?') do neither.
+    ownerOrder(text) {
+        const order=String(text||'').trim();
+        if(order.length<40||/\?\s*$/.test(order)||/^(?:stop|cancel)\b/i.test(order)) return;
+        const file=`./bots/${this.agent.name}/plan.md`;
+        let plan='';
+        try { plan=readFileSync(file,'utf8'); } catch {}
+        plan=plan.split('\n').filter(line=>!line.startsWith('[ ] OWNER ORDER')).join('\n').trim();
+        try { writeFileSync(file,`[ ] OWNER ORDER (newest - do this first; then rewrite this whole plan with updatePlan): ${order.slice(0,800)}\n${plan}`); } catch {}
+        this.planContinues=0;
+        if(this.task?.is_running&&!this.agent.isIdle?.()) Promise.resolve(this.agent.actions?.stop()).catch(()=>{});
+    }
     cancelTask() {
         this.generation++;this.task.cancelTask();this.queue.clear();clearTimeout(this.wakeTimer);this.wakeTimer=null;
         this.agent.prompter?.cancelPending?.();this.pendingWake=null;
