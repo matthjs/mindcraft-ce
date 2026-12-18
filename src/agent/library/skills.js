@@ -1200,6 +1200,13 @@ export async function consume(bot, itemName="") {
         log(bot, `You do not have any ${name} to eat.`);
         return false;
     }
+    // Only food and drinks can be consumed; anything else just hangs until the timeout.
+    const drinkable = ['potion', 'milk_bucket', 'honey_bottle'].includes(item.name);
+    if (!drinkable && !bot.registry.foodsByName?.[item.name]) {
+        const hint = item.name === 'wheat' ? ' Craft bread from 3 wheat and eat that.' : '';
+        log(bot, `${item.name} is not food and cannot be eaten.${hint}`);
+        return false;
+    }
     await bot.equip(item, 'hand');
     await bot.consume();
     log(bot, `Consumed ${item.name}.`);
