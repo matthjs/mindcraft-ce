@@ -134,9 +134,9 @@
             font-style: italic;
             color: #aaa;
             margin-top: 5px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            /* the whole reply, wrapped: long answers were cut off with an ellipsis on one line */
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
             width: 100%;
         }
         .start-btn:disabled {
@@ -457,6 +457,7 @@
         let profileData = null;
         const agentSettings = {};
         const agentLastMessage = {};
+        const escapeHtml = value => String(value ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const inventoryOpen = {};
         let currentAgents = [];
 
@@ -678,7 +679,7 @@
 
         socket.on('bot-output', (agentName, message) => {
             agentLastMessage[agentName] = message;
-            const messageDiv = document.getElementById(`lastMessage-${agentName}`);
+            const messageDiv = document.getElementById(`lastMessageText-${agentName}`) || document.getElementById(`lastMessage-${agentName}`);
             if (messageDiv) {
                 messageDiv.textContent = message;
             }
@@ -966,7 +967,7 @@
                                 <div class="cell" id="armor-${agent.name}" style="margin-bottom: 8px;">armor: -</div>
                                 <div class="inventory-grid" id="inventory-${agent.name}"></div>
                             </div>
-                            <div id="lastMessage-${agent.name}" class="last-message" style="grid-column: 1 / -1;"><strong>Last Message:</strong> ${lastMessage}</div>
+                            <div id="lastMessage-${agent.name}" class="last-message" style="grid-column: 1 / -1;"><strong>Last Message:</strong> <span id="lastMessageText-${agent.name}">${escapeHtml(lastMessage)}</span></div>
                         </div>
                         <div class="controls-row">
                             <button class="start-btn" id="sendBtn-${agent.name}" disabled onclick="sendMessage('${agent.name}', document.getElementById('messageInput-${agent.name}').value)">Send</button>
