@@ -29,6 +29,13 @@ export function isHarvestable(bot, block) {
     return !Object.values(bot?.entities ?? {}).some(e => e.name === 'villager' && e.position && e.position.distanceTo(block.position) <= 8);
 }
 
+// Sprinting burns hunger about 10x faster than walking; with little food around, walk unless allowed.
+Object.defineProperty(Movements.prototype, 'allowSprinting', {
+    configurable: true,
+    get() { return settings.allow_sprinting === false ? false : (this._allowSprinting ?? true); },
+    set(value) { this._allowSprinting = value; },
+});
+
 const safeToBreak = Movements.prototype.safeToBreak;
 Movements.prototype.safeToBreak = function (block) {
     if (isProtected(block?.position) && !isHarvestable(this.bot, block)) return false;

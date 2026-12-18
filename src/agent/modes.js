@@ -225,6 +225,18 @@ const modes_list = [
             const t = bot.time.timeOfDay;
             const night = (t >= 12542 && t <= 23459) || bot.thunderState > 0;
             if (!night) {
+                // Dusk: start home while it is still light, if the bot is away from the base.
+                if (t < 11000) this.warned_dusk = false;
+                else if (!this.warned_dusk && agent.agentSystem) {
+                    const base = (settings.protected_areas || [])[0];
+                    const p = bot.entity.position;
+                    const far = base && Math.hypot(p.x - (base.x1 + base.x2) / 2, p.z - (base.z1 + base.z2) / 2) > 40;
+                    if (far) {
+                        this.warned_dusk = true;
+                        agent.agentSystem.handleMessage('system', 'Sunset is coming in about a minute. Finish the current step, then head back to the base now so you arrive before dark, and store what you gathered in a base chest. Continue the plan in the morning.', () => false)
+                            .catch(error => console.warn('Dusk warning failed:', error.message));
+                    }
+                }
                 // Morning after a night spent waiting at base: end an open-ended stay and get back to the plan.
                 if (this.warned_tonight && agent.agentSystem) {
                     this.warned_tonight = false;
