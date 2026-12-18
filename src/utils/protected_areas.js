@@ -36,12 +36,14 @@ Movements.prototype.safeToBreak = function (block) {
 };
 
 // Wraps a bot method that mineflayer plugins assign after login, whenever it is (re)assigned.
-function guardMethod(bot, name, check) {
+function guardMethod(bot, name, check, after = null) {
     let guarded;
     const wrap = fn => async (...args) => {
         const refusal = check(...args);
         if (refusal) throw new Error(refusal);
-        return fn.call(bot, ...args);
+        const result = await fn.call(bot, ...args);
+        if (after) { try { after(...args); } catch {} }
+        return result;
     };
     if (typeof bot[name] === 'function') guarded = wrap(bot[name]);
     Object.defineProperty(bot, name, {
@@ -51,9 +53,47 @@ function guardMethod(bot, name, check) {
     });
 }
 
+// "Close what you open": gates, doors and trapdoors the bot opens (by hand or while pathfinding) are closed
+// again once it has walked past them, so animals and villagers cannot wander out behind it.
+const OPENABLE = name => /(_fence_gate|_door|_trapdoor)$/.test(name || '');
+function closeWhatYouOpen(bot, agentRef) {
+    const opened = new Map(); // "x,y,z" -> { pos, at }
+    const after = block => {
+        if (!OPENABLE(block?.name) || !block.position) return;
+        setTimeout(() => { // read the new state once the server has answered
+            const now = bot.blockAt(block.position);
+            const key = `${block.position.x},${block.position.y},${block.position.z}`;
+            if (now?.getProperties?.().open === true) opened.set(key, { pos: block.position.clone?.() ?? block.position, at: Date.now() });
+            else opened.delete(key);
+        }, 300);
+    };
+    let busy = false;
+    bot.on('physicsTick', async () => {
+        if (busy || !opened.size || !bot.entity || (bot.time?.age ?? 0) % 10) return;
+        busy = true;
+        try {
+            for (const [key, { pos, at }] of opened) {
+                const block = bot.blockAt(pos);
+                if (!block || !OPENABLE(block.name) || block.getProperties?.().open !== true) { opened.delete(key); continue; }
+                const d = bot.entity.position.distanceTo(pos.offset(0.5, 0, 0.5));
+                if (d >= 2 && d <= 4.5 && Date.now() - at > 1000) {
+                    await bot.activateBlock(block); // our own wrapper: records it as closed
+                    console.log(`[close] closed ${block.name} at ${pos}`);
+                } else if (d > 6) {
+                    opened.delete(key);
+                    console.log(`[close] left ${block.name} open at ${pos}`);
+                    agentRef.agent?.agentSystem?.handleMessage('system', `You walked away from the ${block.name} at (${pos.x}, ${pos.y}, ${pos.z}) and left it OPEN. Go back and close it now (villagers/animals can escape), then continue.`, () => false).catch(() => {});
+                }
+            }
+        } catch (error) { console.warn('[close] failed:', error.message); }
+        finally { busy = false; }
+    });
+    return after;
+}
+
 const PROTECTED_MOBS = new Set(['villager', 'zombie_villager', 'wandering_trader', 'iron_golem']);
 
-export function protectAreas(bot) {
+export function protectAreas(bot, agentRef = {}) {
     guardMethod(bot, 'dig', block => {
         const area = isProtected(block?.position);
         if (area && isHarvestable(bot, block)) return null;
@@ -65,7 +105,7 @@ export function protectAreas(bot) {
     const bedRefusal = block => villagerBed(block) &&
         `Refused: the ${block.name} at ${block.position} belongs to the villagers (one is nearby). Use your own bed, or wait out the night in the base.`;
     guardMethod(bot, 'sleep', bedRefusal);
-    guardMethod(bot, 'activateBlock', bedRefusal);
+    guardMethod(bot, 'activateBlock', bedRefusal, closeWhatYouOpen(bot, agentRef));
     // Villagers (and their golems) are never hit, whatever the reason.
     guardMethod(bot, 'attack', entity => PROTECTED_MOBS.has(entity?.name) &&
         `Refused: never attack a ${entity.name}. Villagers must not be harmed.`);

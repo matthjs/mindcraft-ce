@@ -172,7 +172,7 @@ export function initBot(username) {
 
     const bot = createBot(options);
     enableViaProxyChatSigning(bot);
-    protectAreas(bot);
+    protectAreas(bot, bot._agentRef = {});
     bot._client.on('login', packet => {
         const seed = packet.worldState?.hashedSeed ?? packet.hashedSeed;
         if (seed != null) bot.worldIdentity = String(seed);

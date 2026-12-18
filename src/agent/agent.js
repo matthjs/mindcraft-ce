@@ -86,6 +86,7 @@ export class Agent {
 
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
+        if (this.bot._agentRef) this.bot._agentRef.agent = this; // lets bot-level guards message the agent
         this.bot.on('mining_progress', ({message}) => this.actions.reportProgress(message));
         // The feed owns the chunk events and the seen ledger (see topography/feed.js).
         this.feed = new Feed(this, { source: this.feedSource });
