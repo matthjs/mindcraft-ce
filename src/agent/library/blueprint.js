@@ -85,7 +85,9 @@ function expand(parts) {
         const [ax, bx] = [Math.min(x1, x2), Math.max(x1, x2)], [ay, by] = [Math.min(y1, y2), Math.max(y1, y2)], [az, bz] = [Math.min(z1, z2), Math.max(z1, z2)];
         for (let x = ax; x <= bx; x++) for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) {
             if (p.hollow && x !== ax && x !== bx && y !== ay && y !== by && z !== az && z !== bz) continue;
-            cells.set(`${x},${y},${z}`, { pos: new Vec3(x, y, z), name, props, replace: p.replace, idx });
+            const key = `${x},${y},${z}`, prev = cells.get(key);
+            // A spot an earlier part clears (air) or marks replace stays replaceable when a later part overrides it.
+            cells.set(key, { pos: new Vec3(x, y, z), name, props, replace: !!(p.replace || prev?.replace || prev?.name === 'air'), idx });
             if (cells.size > MAX_CELLS) throw new Error(`Blueprint too big (over ${MAX_CELLS} blocks); split it into several blueprints.`);
         }
     });

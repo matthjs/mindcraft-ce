@@ -5,7 +5,7 @@ import { saveBlueprint, buildBlueprint } from "../../library/blueprint.js";
 const partsProp = new CommandProperty("parts",
     'The structure as a list of parts (absolute coordinates, inclusive). Forms: {"box":[x1,y1,z1,x2,y2,z2],"block":"stone_bricks","hollow":false,"replace":false}; ' +
     '{"pillar":[x,y,z],"block":"stone_bricks"} (column from y down to the ground); {"repeat":{"count":4,"step":[6,0,0]},"parts":[...]} (copies, shifted each time). ' +
-    'block may have states: "spruce_stairs[facing=east,half=top]"; "air" clears. Later parts win on overlap. replace:true swaps existing blocks in that part.',
+    'block may have states: "spruce_stairs[facing=east,half=top]"; "air" clears. Later parts win on overlap; a spot that any part clears or marks replace:true gets its old block swapped out.',
     "array", true);
 partsProp.schema = { items: { type: 'object' } };
 
