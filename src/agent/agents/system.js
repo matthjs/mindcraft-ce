@@ -18,6 +18,7 @@ export class AgentSystem {
         this.agent=agent;this.now=now;this.queue=new MessageQueue();this.brain=new BrainAgent(agent,this.queue);
         this.rp=new RPAgent(agent);this.task=new TaskAgent(agent,this.queue);agent.taskAgent=this.task;
         this.pending=Promise.resolve();this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
+        this.inbox=[];this.inboxTurn=null;
         this.ready=false;this.lastCheck=now();this.retasks=0;this.lastFingerprint='';this.lastSaid=null;
     }
     cancelTask() {
@@ -38,10 +39,26 @@ export class AgentSystem {
             this.cancelTask();
             return Promise.resolve(this.agent.actions?.stop()).then(async()=>{await this.say(source,'Stopped.');return true;});
         }
+        if(!this.agent.prompter.use_brain) {
+            // Native conversation: messages that arrive while a turn is running wait in the inbox and are
+            // handled together, in order, by the next turn - not one overlapping loop per message.
+            this.inbox.push({source,message,shouldInterrupt,maxResponses,generation:this.generation});
+            if(!this.inboxTurn) {
+                const operation=this.inboxTurn=this.pending.then(async()=>{
+                    this.inboxTurn=null;
+                    const batch=this.inbox.splice(0).filter(item=>item.generation===this.generation);
+                    if(!batch.length) return false;
+                    return await this.conversationTurn(batch);
+                });
+                this.pending=operation.catch(()=>{});
+            }
+            return this.inboxTurn;
+        }
         const generation=this.generation;
         const interrupted=()=>generation!==this.generation||shouldInterrupt();
         const operation=this.pending.then(async()=>{
             if(interrupted()) return false;
+            await this.agent.history?.add(source,message);
             const supervision = message.startsWith('[Supervision event]');
             if (!supervision) {
                 this.retasks = 0;
@@ -57,23 +74,6 @@ export class AgentSystem {
                     this.cancelTask();await this.agent.actions.stop();await this.say(source,'Stopped.');return true;
                 }
             }
-            if(!this.agent.prompter.use_brain) {
-                const runner=new TaskAgent(this.agent);
-                this.task=runner;this.agent.taskAgent=runner;runner.source=source;
-                let result;
-                try {
-                    result=await runner.runLoop(this.agent.history.getHistory(),null,true,interrupted,
-                        Math.min(maxResponses,settings.agent_max_steps??50));
-                } catch(error) {
-                    if(!interrupted()) {
-                        console.warn('Native conversation failed:',error.stack||error);
-                        await this.say(source,responseProblem(error));
-                    }
-                    return false;
-                }
-                if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
-                await this.agent.history.save();return result.usedTool;
-            }
             try { return await this.assess(source,message,interrupted); }
             catch(error) {
                 if(!interrupted()) {
@@ -85,6 +85,44 @@ export class AgentSystem {
         });
         this.pending=operation.catch(()=>{});
         return operation;
+    }
+    async conversationTurn(batch) {
+        const last=batch[batch.length-1];
+        const source=last.source;
+        const interrupted=()=>last.generation!==this.generation||last.shouldInterrupt();
+        for(const item of batch) await this.agent.history?.add(item.source,item.message);
+        await this.agent.history?.save();
+        this.retasks=0;
+        // A reply to an earlier request must not silence the current one.
+        if(this.lastSaid?.source===source) this.lastSaid=null;
+        if(this.agent.decisions?.enabled && !['system',this.agent.name,'ADMIN'].includes(source)) {
+            let addressed=false;
+            for(const item of batch) {
+                const triage=await this.agent.decisions.triage(item.source,item.message);
+                if(interrupted()) return false;
+                const named=item.message.toLowerCase().includes(String(this.agent.name).toLowerCase());
+                if(named||triage?.addressed>1-this.agent.decisions.config.min_probability) addressed=true;
+                if(triage?.intent==='stop'&&triage.addressed>=this.agent.decisions.config.min_probability) {
+                    this.cancelTask();await this.agent.actions.stop();await this.say(item.source,'Stopped.');return true;
+                }
+            }
+            if(!addressed) return false;
+        }
+        const runner=new TaskAgent(this.agent);
+        this.task=runner;this.agent.taskAgent=runner;runner.source=source;
+        let result;
+        try {
+            result=await runner.runLoop(this.agent.history.getHistory(),null,true,interrupted,
+                Math.min(last.maxResponses,settings.agent_max_steps??50));
+        } catch(error) {
+            if(!interrupted()) {
+                console.warn('Native conversation failed:',error.stack||error);
+                await this.say(source,responseProblem(error));
+            }
+            return false;
+        }
+        if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
+        await this.agent.history.save();return result.usedTool;
     }
     async assess(source,message,interrupted=()=>false,attempt=0,steps=0) {
         const decision=await this.brain.processRequest(source,message);

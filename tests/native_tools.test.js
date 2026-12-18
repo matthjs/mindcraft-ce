@@ -212,13 +212,39 @@ test('native agent serializes overlapping conversations and stop invalidates que
         prompter: {use_brain: false, promptTools: () => {count++; return waiting;}}, routeResponse: () => Promise.resolve()};
     const system = new AgentSystem(agent);
     const first = system.handleMessage('Player', 'hi', () => false, 3);
-    const second = system.handleMessage('Player', 'again', () => false, 3);
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(count, 1);
+    const second = system.handleMessage('Player', 'again', () => false, 3);
     system.cancelTask();
     resolve(['old response', []]);
     await Promise.all([first, second]);
     assert.equal(count, 1);
+});
+
+test('messages arriving during a running turn share the next turn, in arrival order', async () => {
+    setSettings({agent_max_steps: 3});
+    const turns = [];
+    const seen = [];
+    let releaseFirst;
+    const agent = {name: 'TestBot',
+        history: {getHistory: () => structuredClone(turns),
+            add: async (name, content) => {turns.push({role: name === 'TestBot' ? 'assistant' : name === 'system' ? 'system' : 'user', content: name === 'TestBot' || name === 'system' ? content : `${name}: ${content}`});},
+            save: async () => {}},
+        prompter: {use_brain: false, promptTools: async history => {
+            seen.push(history.filter(t => t.role === 'user').map(t => t.content));
+            if (seen.length === 1) await new Promise(resolve => {releaseFirst = resolve;});
+            return ['', []];
+        }}, routeResponse: async () => {}};
+    const system = new AgentSystem(agent);
+    const first = system.handleMessage('Player', 'one', () => false, 3);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(seen, [['Player: one']]);
+    const second = system.handleMessage('Player', 'two', () => false, 3);
+    const third = system.handleMessage('Player', 'three', () => false, 3);
+    releaseFirst();
+    await Promise.all([first, second, third]);
+    assert.equal(seen.length, 2);
+    assert.deepEqual(seen[1].slice(-2), ['Player: two', 'Player: three']);
 });
 
 test('generated augments require explicit code permission and registries are bot-scoped', async () => {

@@ -377,14 +377,15 @@ export class Agent {
         }
 
         // Handle other user messages
-        await this.history.add(source, message);
-        this.history.save();
-
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
         if (this.agentSystem) {
+            // AgentSystem adds the message to history when its turn starts: a message that arrives while a
+            // turn is running then lands after that turn's records, not between them.
             return await this.agentSystem.handleMessage(source, message, checkInterrupt, max_responses);
         }
+        await this.history.add(source, message);
+        this.history.save();
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             let history = this.history.getHistory();
