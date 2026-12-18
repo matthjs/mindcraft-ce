@@ -45,6 +45,9 @@ export class TaskAgent {
         if(!Number.isSafeInteger(maxSteps)||maxSteps<1) throw new Error('agent_max_steps must be a positive integer');
         let usedTool=false,noTools=0;
         let recentFailure=null,recentCall=null,stuck=false; // loop detection: repeated failing calls, repeated identical calls
+        // Who gets the model's next text reply. With tool_narration 'none' text that comes with a tool call is
+        // normally not sent; but an answer to a player must go out, even when the bot keeps working in the same step.
+        let replySource=conversation&&this.source&&!['system',this.agent.name,'ADMIN'].includes(this.source)?this.source:null;
         let executed=0;
         const callLimit=settings.agent_max_tool_calls??80;
         const batchLimit=settings.max_tool_calls_per_response??12;
@@ -60,7 +63,11 @@ export class TaskAgent {
                 this.currentStep=step;
                 for(const item of this.messageQueue?.drain()||[]) {
                     if(item.type==='cancel') this.cancelTask();
-                    else history.push({role:'user',content:`[Update from ${item.source}]: ${item.message}`});
+                    else {
+                        history.push({role:'user',content:`[Update from ${item.source}]: ${item.message}`});
+                        // A message that reached the running turn mid-job gets the reply, not the turn's starter.
+                        if(item.source&&!['system',this.agent.name].includes(item.source)) replySource=item.source;
+                    }
                 }
                 if(this.cancelJob||shouldInterrupt()) break;
                 const available=getToolDefinitions(this.agent);
@@ -89,7 +96,12 @@ export class TaskAgent {
                     }
                     return {chat_response:"I'm having trouble working out the next step. Please try again shortly.",steps:step,work_done:false,blocked:true,usedTool};
                 }
-                await narrator.assistant(visible,{hasCalls:calls.length>0,question:parsed?.input_from_user_needed===true});
+                const answerFor=replySource;
+                const narratorSource=narrator.source;
+                if(answerFor&&String(visible||'').trim()) narrator.source=answerFor;
+                await narrator.assistant(visible,{hasCalls:calls.length>0,question:parsed?.input_from_user_needed===true||Boolean(answerFor)});
+                narrator.source=narratorSource;
+                if(answerFor&&String(visible||'').trim()) replySource=null;
                 let handoff=null;
                 let batchExecuted=0;
                 for(const call of calls) {

@@ -46,6 +46,28 @@ export function isPlantBase(block, below) {
     return STALKS.has(block?.name) && below?.name !== block.name;
 }
 
+// A harvested crop is sown again on the same farmland (or soul sand), so a field keeps producing instead of
+// being stripped bare: the seed (or the crop itself, for carrots/potatoes) goes back into its own spot.
+const CROP_SEED = {wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', beetroots: 'beetroot_seeds', nether_wart: 'nether_wart'};
+export async function replantCrop(bot, position, crop, {wait = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
+    const seed = CROP_SEED[crop];
+    if (!seed || bot.game?.gameMode === 'creative') return false;
+    const soil = bot.blockAt(position.offset(0, -1, 0));
+    if (crop === 'nether_wart' ? soil?.name !== 'soul_sand' : soil?.name !== 'farmland') return false;
+    // Only into the empty spot the harvest just left (never over a crop that regrew).
+    if (!bot.blockAt(position) || bot.blockAt(position).name !== 'air') return false;
+    const item = bot.inventory.items().find(i => i.name === seed);
+    if (!item) return false;
+    if (bot.heldItem?.name !== seed) await bot.equip(item, 'hand');
+    await bot.activateBlock(soil);
+    // The server plants a moment after the click; wait for the young crop to appear.
+    for (let waited = 0; waited < 1500; waited += 50) {
+        if (bot.blockAt(position)?.name === crop) return true;
+        await wait(50);
+    }
+    return false;
+}
+
 // The sides of a block as the way each faces, in the order mineflayer numbers them.
 const SIDES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 /**
@@ -171,6 +193,10 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
             if (!confirmed.has(key)) { confirmed.add(key); broken++; }
             report(`Broke ${broken} of ${requested} ${type}; collecting drops.`);
             await cancellable(bot, () => pickup(target), 10000, () => bot.pathfinder.setGoal(null));
+            // Put a seed (or the crop itself) back on the farmland this harvest emptied.
+            if (CROP_SEED[target.name]) {
+                try { await replantCrop(bot, target.position, target.name); } catch (error) { assertActionOwner(bot); }
+            }
             if(afterBreak) await afterBreak();
             blocker = '';
         } catch (error) {

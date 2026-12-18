@@ -65,6 +65,11 @@ export class AgentSystem {
             const live=this.task;
             if(live?.is_running&&live.liveQueue&&!this.inboxTurn) {
                 live.liveQueue.enqueue({source,message,type:'context',shouldInterrupt,maxResponses,generation:this.generation});
+                // A private message to the bot needs an answer, not silence for as long as a long tool call runs
+                // (gathering materials can take many minutes): cut the running action short so the next step
+                // reads the message and replies. Sleeping is left alone.
+                if(/^\[Private message to /.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing)
+                    Promise.resolve(this.agent.actions.stop()).catch(()=>{});
                 return Promise.resolve(this.agent.history?.add(source,message)).then(()=>true);
             }
             // Otherwise messages that arrive while a turn is starting wait in the inbox and are handled
