@@ -1447,6 +1447,19 @@ function walkStopsAt(bot, block) {
     return !block.canHarvest(tool ? tool.type : null);
 }
 
+// How long the path search may think for a goal this far away. The A* has to expand a corridor of cells, so a
+// long trip needs far more nodes than the fixed 1 s goToGoal's pre-search allowed or the pathfinder's own
+// thinkTimeout (5 s) during goto: far goToCoordinates came back "Path not found ... Took to long to decide path
+// to goal" and the bot crept there in small hops. Scaled by distance and capped so an impossible goal is not
+// waited on for minutes.
+export function pathSearchBudget(bot, goal) {
+    const target = goal?.pos ?? goal?.entity?.position
+        ?? (Number.isFinite(goal?.x) && Number.isFinite(goal?.z)
+            ? new Vec3(goal.x, Number.isFinite(goal.y) ? goal.y : bot.entity.position.y, goal.z) : null);
+    const dist = target ? bot.entity.position.distanceTo(target) : 0;
+    return Math.max(1000, Math.min(15000, Math.round(1500 + dist * 60)));
+}
+
 export async function goToGoal(bot, goal) {
     assertActionOwner(bot);
     /**
@@ -1473,7 +1486,7 @@ export async function goToGoal(bot, goal) {
 
     let final_movements = destructiveMovements;
 
-    const pathfind_timeout = 1000;
+    const pathfind_timeout = pathSearchBudget(bot, goal); // 1 s was too short for far goals (see pathSearchBudget)
     const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
     if (bot.interrupt_code) return false;
     if (nonDestructivePath?.status === 'success') {
@@ -1492,6 +1505,10 @@ export async function goToGoal(bot, goal) {
     const doorCheckInterval = startDoorInterval(bot);
     const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
 
+    // goto runs its own search while walking with thinkTimeout (5 s by default): give it the same distance-based
+    // budget as the pre-search, and put the old value back afterwards.
+    const thinkTimeout = bot.pathfinder.thinkTimeout;
+    bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, pathfind_timeout);
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);
@@ -1501,7 +1518,7 @@ export async function goToGoal(bot, goal) {
         clearInterval(doorCheckInterval);
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
-    } finally { unregister(); }
+    } finally { bot.pathfinder.thinkTimeout = thinkTimeout; unregister(); }
 }
 
 let _doorInterval = null;
@@ -2044,7 +2061,15 @@ export async function goToBed(bot) {
     latestSleeps.set(bot, sleep);
     const unregister = onActionCleanup(bot, getUp);
     try {
-        await bot.sleep(bed);
+        try {
+            await bot.sleep(bed);
+        } catch (error) {
+            if (/not night|not a thunderstorm/i.test(error.message)) {
+                log(bot, `It is daytime - no need to sleep. Do the daytime steps of <task_plan> instead.`);
+                return false;
+            }
+            throw error;
+        }
         if (!bot.interrupt_code) {
             log(bot, `You are in bed.`);
             bot.modes.pause('unstuck');

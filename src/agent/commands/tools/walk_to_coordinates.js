@@ -6,6 +6,7 @@ import { assertActionOwner, cancellable, onActionCleanup } from '../../action_co
 import { toolResult } from '../../tool_result.js';
 import { isAir } from '../../../utils/mcdata.js';
 import { blockSnapshot } from './block_state.js';
+import { pathSearchBudget } from '../../library/skills.js';
 
 const number = (name, description, required=false) => new Property(name, description, 'number', required);
 const point = p => ({x:Math.round(p.x*100)/100,y:Math.round(p.y*100)/100,z:Math.round(p.z*100)/100});
@@ -38,6 +39,7 @@ export function feetBlock(position) {
 // rejects with its error, a 'stuck' error from the progress watch, or a timeout.
 export async function walkOnFoot(bot, goal, timeoutMs) {
     const previous=bot.pathfinder.movements;
+    const previousThink=bot.pathfinder.thinkTimeout;
     const movements=new pf.Movements(bot);
     movements.canDig=false; movements.allow1by1towers=false; movements.allowParkour=false;
     movements.allowSprinting=false; movements.scafoldingBlocks=[]; movements.canOpenDoors=true;
@@ -46,11 +48,16 @@ export async function walkOnFoot(bot, goal, timeoutMs) {
         if (cleaned) return; cleaned=true;
         monitor?.stop();
         bot.pathfinder.setGoal(null);
+        bot.pathfinder.thinkTimeout=previousThink;
         if (previous) bot.pathfinder.setMovements(previous);
     };
     const unregister=onActionCleanup(bot,cleanup);
     try {
         assertActionOwner(bot);
+        // The walk's own search budget grows with the distance (the fixed 5 s ran out on long walks), but
+        // never beyond the walk's timeout.
+        const walkTimeout=Number.isFinite(timeoutMs)&&timeoutMs>0?timeoutMs:30000;
+        bot.pathfinder.thinkTimeout=Math.max(previousThink??0, Math.min(pathSearchBudget(bot, goal), walkTimeout));
         bot.pathfinder.setMovements(movements);
         monitor=watchWalkingProgress(bot);
         return await cancellable(bot,()=>Promise.race([bot.pathfinder.goto(goal),monitor.promise]),timeoutMs,cleanup);
@@ -104,7 +111,14 @@ class WalkToCoordinates extends BaseTool {
             if (reached && !failure) return toolResult('ok',`Walk completed without teleporting: ${JSON.stringify(evidence)}`);
             evidence.nearbyBlocks=nearbyObstacles(bot,target);
             evidence.reason=failure?.message || 'The pathfinder stopped before reaching the goal.';
-            return toolResult('failed',`Walking did not reach the goal: ${JSON.stringify(evidence)}`,['timeout','stuck'].includes(failure?.code)?failure.code:'unreachable');
+            const code=['timeout','stuck'].includes(failure?.code)?failure.code:'unreachable';
+            // A walk that ran out of time (or stopped) after covering real ground is partial progress, not a
+            // failed route: say how far it got so the next call can simply continue from here.
+            const away=p=>Math.hypot(p.x-targetBlock.x,p.y-targetBlock.y,p.z-targetBlock.z);
+            const covered=away(start)-away(actual);
+            if (covered>=Math.max(3,away(start)*0.25))
+                return toolResult('partial',`Walk stopped ${away(actual).toFixed(1)} blocks from the goal after covering ${covered.toFixed(0)} blocks (${evidence.reason}). Call walkToCoordinates again from here to continue: ${JSON.stringify(evidence)}`,code);
+            return toolResult('failed',`Walking did not reach the goal: ${JSON.stringify(evidence)}`,code);
         },{timeout:(timeoutMs+5000)/60000});
     }
 }

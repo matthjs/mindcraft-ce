@@ -103,32 +103,52 @@ function guardMethod(bot, name, check, after = null) {
 // again once it has walked past them, so animals and villagers cannot wander out behind it.
 const OPENABLE = name => /(_fence_gate|_door|_trapdoor)$/.test(name || '');
 function closeWhatYouOpen(bot, agentRef) {
-    const opened = new Map(); // "x,y,z" -> { pos, at }
+    const opened = new Map(); // "x,y,z" -> { pos, at, passed, nagged }
     const after = block => {
         if (!OPENABLE(block?.name) || !block.position) return;
         setTimeout(() => { // read the new state once the server has answered
             const now = bot.blockAt(block.position);
             const key = `${block.position.x},${block.position.y},${block.position.z}`;
-            if (now?.getProperties?.().open === true) opened.set(key, { pos: block.position.clone?.() ?? block.position, at: Date.now() });
+            const prev = opened.get(key);
+            if (now?.getProperties?.().open === true) opened.set(key, {
+                pos: block.position.clone?.() ?? block.position, at: Date.now(),
+                passed: prev?.passed ?? false, nagged: prev?.nagged ?? 0,
+            });
             else opened.delete(key);
         }, 300);
     };
     let busy = false;
+    // Every physics tick, not every 10th: a walking bot crosses the old 2-4.5 block closing window in under
+    // half a second, so the check missed it and the door stayed open behind it.
     bot.on('physicsTick', async () => {
-        if (busy || !opened.size || !bot.entity || (bot.time?.age ?? 0) % 10) return;
+        if (busy || !opened.size || !bot.entity) return;
         busy = true;
         try {
-            for (const [key, { pos, at }] of opened) {
+            for (const [key, item] of [...opened]) {
+                const { pos, at } = item;
                 const block = bot.blockAt(pos);
                 if (!block || !OPENABLE(block.name) || block.getProperties?.().open !== true) { opened.delete(key); continue; }
+                if (Date.now() - at < 400) continue; // the server may not have applied the click yet
                 const d = bot.entity.position.distanceTo(pos.offset(0.5, 0, 0.5));
-                if (d >= 2 && d <= 4.5 && Date.now() - at > 1000) {
-                    await bot.activateBlock(block); // our own wrapper: records it as closed
-                    console.log(`[close] closed ${block.name} at ${pos}`);
-                } else if (d > 6) {
+                // In or right at the doorway (a door is 0.5 from its centre when standing in it): the bot is
+                // passing through - leave it open until it is out again.
+                if (d <= 1.5) { item.passed = true; continue; }
+                // Opened it and walked off without going through: nothing to wait for.
+                if (!item.passed && d > 4.5) item.passed = true;
+                if (!item.passed) continue; // still on the side it opened from
+                if (d <= 4.5) {
+                    // Out of the doorway and within reach: close it. Taken out of the map first so a lagging
+                    // block state cannot make the next tick click it again (which would reopen it); the
+                    // after-hook re-adds it in 300 ms if the server did not close it after all.
                     opened.delete(key);
-                    console.log(`[close] left ${block.name} open at ${pos}`);
-                    agentRef.agent?.agentSystem?.handleMessage('system', `You walked away from the ${block.name} at (${pos.x}, ${pos.y}, ${pos.z}) and left it OPEN. Go back and close it now (villagers/animals can escape), then continue.`, () => false).catch(() => {});
+                    try {
+                        await bot.activateBlock(block); // our own wrapper: records it as closed
+                        console.log(`[close] closed ${block.name} at ${pos}`);
+                    } catch (error) { console.warn('[close] failed:', error.message); opened.set(key, item); }
+                } else if (Date.now() - (item.nagged || 0) > 30000) {
+                    item.nagged = Date.now();
+                    console.log(`[close] left ${block.name} open at ${pos} - telling the bot to go back`);
+                    agentRef.agent?.agentSystem?.handleMessage('system', `You opened the ${block.name} at (${pos.x}, ${pos.y}, ${pos.z}) and walked away leaving it OPEN. Go back and close it now (villagers/animals can escape), then continue.`, () => false).catch(() => {});
                 }
             }
         } catch (error) { console.warn('[close] failed:', error.message); }

@@ -223,7 +223,9 @@ const modes_list = [
             const bot = agent.bot;
             if (bot.isSleeping || Date.now() < this.retry_after || !bot.time) return;
             const t = bot.time.timeOfDay;
-            const night = (t >= 12542 && t <= 23459) || bot.thunderState > 0;
+            // Same bounds as mineflayer's bot.sleep (12541..23458, or a real thunderstorm): 23459 counted as
+            // night here but sleep refused it ("it's not night and it's not a thunderstorm").
+            const night = (t >= 12541 && t <= 23458) || (bot.isRaining && bot.thunderState > 0);
             if (!night) {
                 // Dusk: start home while it is still light, if the bot is away from the base.
                 if (t < 11000) this.warned_dusk = false;
