@@ -5,6 +5,7 @@ import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
+import { isProtected } from "../../utils/protected_areas.js";
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -1457,28 +1458,38 @@ export async function goToGoal(bot, goal) {
 
     if (bot.interrupt_code) return false;
 
+    // Truly on foot: no digging, no placing, no 1x1 towers, no parkour - only walking, and opening wooden
+    // doors and fence gates that lie on the way. This is always tried first, so a door is used when there is one.
     const nonDestructiveMovements = new pf.Movements(bot);
-    const dontBreakBlocks = ['glass', 'glass_pane'];
-    for (let block of dontBreakBlocks) {
-        nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
-    }
-    nonDestructiveMovements.placeCost = 2;
-    nonDestructiveMovements.digCost = 10;
+    nonDestructiveMovements.canDig = false;
+    nonDestructiveMovements.allow1by1towers = false;
+    nonDestructiveMovements.allowParkour = false;
+    nonDestructiveMovements.scafoldingBlocks = [];
+    nonDestructiveMovements.canOpenDoors = true;
 
     const destructiveMovements = new pf.Movements(bot);
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
+    // (Breaking or placing inside the protected base is refused by protected_areas.js for every path.)
     for (const movements of [nonDestructiveMovements, destructiveMovements]) {
         movements.exclusionAreasBreak?.push(block => (walkStopsAt(bot, block) ? 100 : 0));
     }
 
-    let final_movements = destructiveMovements;
+    // Starting in, or heading into, the protected base: only the walk is tried, so the bot leaves and enters
+    // through the base's doors instead of digging or placing blocks to get out.
+    const goalPos = goal?.pos ?? (Number.isFinite(goal?.x) && Number.isFinite(goal?.z)
+        ? new Vec3(goal.x, Number.isFinite(goal.y) ? goal.y : bot.entity.position.y, goal.z) : null);
+    const insideBase = Boolean(isProtected(bot.entity.position) || (goalPos && isProtected(goalPos)));
 
-    const pathfind_timeout = 1000;
+    let final_movements = insideBase ? nonDestructiveMovements : destructiveMovements;
+
+    const pathfind_timeout = insideBase ? 1500 : 1000;
     const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
     if (bot.interrupt_code) return false;
     if (nonDestructivePath?.status === 'success') {
         final_movements = nonDestructiveMovements;
         log(bot, `Found non-destructive path.`);
+    } else if (insideBase) {
+        log(bot, `No walking path in or out of the base; trying the walk anyway (doors and gates only, no digging or building).`);
     } else {
         const destructivePath = await searchPath(bot, destructiveMovements, goal, pathfind_timeout);
         if (bot.interrupt_code) return false;
