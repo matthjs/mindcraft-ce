@@ -16,6 +16,7 @@
 			<requirement>To break or gather blocks use collectBlocks or digDown. useOn only right-clicks an item on a block (doors, buttons, levers, using an item).</requirement>
 			<requirement>When digging straight down, give digDown the full distance in one call (it stops safely at lava, water, or a drop); do not repeat digDown with distance 1.</requirement>
 			<requirement>To build walls, floors, ceilings or a room shell, call fillBlocks once per box rectangle (hollow=true for just the shell) instead of many placeBlockAt calls; use placeBlockAt only for single blocks.</requirement>
+			<requirement>For any real build (bridge, house, tower, wall, hall, more than ~20 blocks): survey the site first (inspectBuilding), then design the whole structure ONCE with saveBlueprint - make it look good: a base/foundation, mixed materials (e.g. stone bricks + spruce/dark oak), edge trim, pillars or columns, stairs/slabs for roofs and arches, railings, lighting (lanterns) and an entrance. Then call buildBlueprint repeatedly; when it reports missing materials, gather or craft exactly those and call it again until COMPLETE. Fix a design by saving the blueprint again under the same name.</requirement>
 		</action_protocol>
 		<work_protocol>
 			<rule>For a job with more than a few steps (a build, a farm, a trading hall), first save a short numbered plan with updatePlan, then follow it and mark steps [x] as you finish them. Clear it when the job is done.</rule>

@@ -5,6 +5,7 @@ import settings from '../settings.js';
 import PlaceBlockAt from './tools/placeBlockAt.js';
 import FillBlocks from './tools/fillBlocks.js';
 import UpdatePlan from './tools/updatePlan.js';
+import { SaveBlueprintTool, BuildBlueprintTool } from './tools/blueprints.js';
 import ExecuteCode from './tools/executeCode.js';
 import GenerateAugment from './tools/generateAugment.js';
 import SearchSkills from './tools/searchSkills.js';
@@ -15,7 +16,7 @@ import StatefulPlaceBlockAt from './tools/stateful_place_block.js';
 import WalkToCoordinates from './tools/walk_to_coordinates.js';
 import { visionSettings } from '../vision/vision_settings.js';
 
-const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks(), new UpdatePlan()];
+const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks(), new UpdatePlan(), new SaveBlueprintTool(), new BuildBlueprintTool()];
 const buildingExtras = [new StatefulPlaceBlockAt(), new WalkToCoordinates(), inspectBlock, inspectBlocks, inspectBuilding, ...extras.slice(1)];
 const codeTools = new Set(['newAction', 'executeCode', 'generateAugment']);
 const unblockable = new Set(['stop', 'stats', 'inventory', 'goal']);
@@ -54,7 +55,7 @@ function availableTools(agent) {
         if (!enabled(agent, tool.name) || tools.has(tool.name)) continue;
         if (!selectedExtras.includes(tool) && !visionTools.includes(tool) && !settings.allow_insecure_coding) continue;
         const properties = Object.fromEntries(tool.parameters.map(param => [param.name, {
-            type: param.type, description: param.description, ...((nativeVision || buildingTools) ? (param.schema || {}) : {}),
+            type: param.type, description: param.description, ...((nativeVision || buildingTools || param.type === 'array') ? (param.schema || {}) : {}),
         }]));
         tools.set(tool.name, {
             name: tool.name, description: tool.description, is_action: tool.is_action,
@@ -96,9 +97,11 @@ export async function executeTool(agent, name, args = {}) {
     for (const [key, prop] of Object.entries(schema.properties)) {
         let value = args[key];
         if (value === undefined && !schema.required.includes(key)) { values.push(undefined); continue; }
+        if (prop.type === 'array' && typeof value === 'string') { try { value = JSON.parse(value); } catch { /* reported below */ } }
         const valid = prop.type === 'integer' ? Number.isSafeInteger(value)
             : prop.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
             : prop.type === 'object' && visionSettings(agent?.prompter?.profile, settings).buildingTools ? value !== null && typeof value === 'object' && !Array.isArray(value)
+            : prop.type === 'array' ? Array.isArray(value)
             : typeof value === prop.type;
         if (!valid) throw new Error(`Param '${key}' must be of type ${prop.type}`);
         const original = tool.command?.params?.[key];
