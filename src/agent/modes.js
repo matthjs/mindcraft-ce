@@ -155,10 +155,11 @@ const modes_list = [
         update: async function (agent) {
             const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
-                const creeper = enemy.name === 'creeper';
-                say(agent, creeper ? 'Backing away from a creeper!' : `Fighting ${enemy.name}!`);
+                // Creepers explode; zombie villagers are curable and must not be killed: back away from both.
+                const retreat = enemy.name === 'creeper' || enemy.name === 'zombie_villager';
+                say(agent, retreat ? `Backing away from a ${enemy.name}!` : `Fighting ${enemy.name}!`);
                 execute(this, agent, async () => {
-                    if (creeper) await skills.avoidEnemies(agent.bot, 8);
+                    if (retreat) await skills.avoidEnemies(agent.bot, 8);
                     else await skills.defendSelf(agent.bot, 8);
                 });
             }
