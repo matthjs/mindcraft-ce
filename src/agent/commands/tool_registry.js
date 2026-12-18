@@ -83,6 +83,11 @@ export async function executeTool(agent, name, args = {}) {
     const tool = availableTools(agent).get(name.replace(/^!/, ''));
     if (!tool) throw new Error(`Tool ${name} not found or disabled`);
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be an object');
+    // While the night_sleep mode walks to bed and sleeps, actions wait for morning instead of waking the bot.
+    if (tool.is_action && agent?.bot?._nightSleeping) {
+        const until = Date.now() + 15 * 60 * 1000;
+        while (agent.bot._nightSleeping && Date.now() < until && !agent.bot.interrupt_code) await new Promise(r => setTimeout(r, 1000));
+    }
     const schema = tool.parameters;
     for (const key of Object.keys(args)) {
         if (!Object.hasOwn(schema.properties, key)) throw new Error(`Unknown argument: ${key}`);

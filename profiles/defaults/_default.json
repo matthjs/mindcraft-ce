@@ -21,6 +21,7 @@
         "self_defense": true,
         "hunting": true,
         "item_collecting": true,
+        "night_sleep": true,
         "torch_placing": true,
         "elbow_room": true,
         "idle_staring": true,
