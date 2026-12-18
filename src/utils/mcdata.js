@@ -431,14 +431,13 @@ export function isSmeltable(itemName) {
     return itemName.includes('raw') || itemName.includes('log') || misc_smeltables.includes(itemName);
 }
 
-export function getSmeltingFuel(bot) {
-    let fuel = bot.inventory.items().find(i => i.name === 'coal' || i.name === 'charcoal' || i.name === 'blaze_rod')
-    if (fuel)
-        return fuel;
-    fuel = bot.inventory.items().find(i => i.name.includes('log') || i.name.includes('planks'))
-    if (fuel)
-        return fuel;
-    return bot.inventory.items().find(i => i.name === 'coal_block' || i.name === 'lava_bucket');
+export function getSmeltingFuel(bot, avoid = null) {
+    // Prefer fuel that is not the item being smelted (smelting logs must not burn the logs themselves).
+    const items = bot.inventory.items();
+    const pick = ok => items.find(i => i.name !== avoid && ok(i)) || items.find(i => ok(i));
+    return pick(i => i.name === 'coal' || i.name === 'charcoal' || i.name === 'blaze_rod')
+        || pick(i => i.name.includes('log') || i.name.includes('planks'))
+        || pick(i => i.name === 'coal_block' || i.name === 'lava_bucket');
 }
 
 export function getFuelSmeltOutput(fuelName) {

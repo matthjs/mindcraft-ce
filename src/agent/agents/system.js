@@ -40,8 +40,15 @@ export class AgentSystem {
             return Promise.resolve(this.agent.actions?.stop()).then(async()=>{await this.say(source,'Stopped.');return true;});
         }
         if(!this.agent.prompter.use_brain) {
-            // Native conversation: messages that arrive while a turn is running wait in the inbox and are
-            // handled together, in order, by the next turn - not one overlapping loop per message.
+            // A running conversation turn takes new messages between its steps, so an owner can redirect or
+            // warn the bot without waiting for the whole job (up to agent_max_steps) to finish.
+            const live=this.task;
+            if(live?.is_running&&live.liveQueue&&!this.inboxTurn) {
+                live.liveQueue.enqueue({source,message,type:'context',shouldInterrupt,maxResponses,generation:this.generation});
+                return Promise.resolve(this.agent.history?.add(source,message)).then(()=>true);
+            }
+            // Otherwise messages that arrive while a turn is starting wait in the inbox and are handled
+            // together, in order, by the next turn - not one overlapping loop per message.
             this.inbox.push({source,message,shouldInterrupt,maxResponses,generation:this.generation});
             if(!this.inboxTurn) {
                 const operation=this.inboxTurn=this.pending.then(async()=>{
@@ -90,7 +97,7 @@ export class AgentSystem {
         const last=batch[batch.length-1];
         const source=last.source;
         const interrupted=()=>last.generation!==this.generation||last.shouldInterrupt();
-        for(const item of batch) await this.agent.history?.add(item.source,item.message);
+        for(const item of batch) if(!item.inHistory) await this.agent.history?.add(item.source,item.message);
         await this.agent.history?.save();
         this.retasks=0;
         // A reply to an earlier request must not silence the current one.
@@ -108,19 +115,30 @@ export class AgentSystem {
             }
             if(!addressed) return false;
         }
-        const runner=new TaskAgent(this.agent);
+        const runner=new TaskAgent(this.agent,new MessageQueue());
+        runner.liveQueue=runner.messageQueue;
         this.task=runner;this.agent.taskAgent=runner;runner.source=source;
         let result;
+        // Messages that reached the live queue after the loop's last step start the next turn.
+        const requeue=()=>{
+            runner.liveQueue=null;
+            for(const item of runner.messageQueue.drain()) if(item.type==='context') {
+                this.inbox.push({source:item.source,message:item.message,shouldInterrupt:item.shouldInterrupt||(()=>false),maxResponses:item.maxResponses??settings.agent_max_steps??50,generation:item.generation,inHistory:true});
+            }
+            if(this.inbox.length&&!this.inboxTurn) setTimeout(()=>this.handleMessage('system','(continue with the messages above)',()=>false).catch(()=>{}),0);
+        };
         try {
             result=await runner.runLoop(this.agent.history.getHistory(),null,true,interrupted,
                 Math.min(last.maxResponses,settings.agent_max_steps??50));
         } catch(error) {
+            requeue();
             if(!interrupted()) {
                 console.warn('Native conversation failed:',error.stack||error);
                 await this.say(source,responseProblem(error));
             }
             return false;
         }
+        requeue();
         if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
         await this.agent.history.save();return result.usedTool;
     }

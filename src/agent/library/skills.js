@@ -251,7 +251,7 @@ export async function smeltItem(bot, itemName, num=1) {
 
     // fuel the furnace
     if (!furnace.fuelItem()) {
-        let fuel = mc.getSmeltingFuel(bot);
+        let fuel = mc.getSmeltingFuel(bot, itemName);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
             if (placedFurnace)
@@ -262,8 +262,12 @@ export async function smeltItem(bot, itemName, num=1) {
 
         const put_fuel = Math.ceil(num / mc.getFuelSmeltOutput(fuel.name));
 
-        if (fuel.count < put_fuel) {
-            log(bot, `You don't have enough ${fuel.name} to smelt ${num} ${itemName}; you need ${put_fuel}.`);
+        // Count every stack, and when the fuel is the input itself, keep the items to smelt out of the fuel.
+        const fuel_total = (world.getInventoryCounts(bot)[fuel.name] || 0) - (fuel.name === itemName ? num : 0);
+        if (fuel_total < put_fuel) {
+            log(bot, fuel.name === itemName
+                ? `Not enough ${itemName}: smelting ${num} also needs ${put_fuel} more as fuel. Smelt fewer, or get coal/charcoal/planks as fuel.`
+                : `You don't have enough ${fuel.name} to smelt ${num} ${itemName}; you need ${put_fuel}.`);
             if (placedFurnace)
                 await collectBlock(bot, 'furnace', 1);
             return false;
@@ -1983,7 +1987,7 @@ export async function goToBed(bot) {
     const freeBed = block => {
         if (!block?.name.endsWith('_bed')) return false;
         const { part, occupied } = block.getProperties?.() ?? {};
-        return part !== 'foot' && occupied !== true;
+        return part !== 'foot' && occupied !== true && !world.isVillagerBed(bot, block);
     };
     const [found] = world.getNearestBlocksWhere(bot, freeBed, 32, 1);
     if (!found) {

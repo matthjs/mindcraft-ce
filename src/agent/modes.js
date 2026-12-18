@@ -226,7 +226,7 @@ const modes_list = [
             if (!night) return;
             if (world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 8)) return; // self_defense first
             const bed = world.getNearestBlocksWhere(bot, b => b?.name?.endsWith('_bed') &&
-                b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true, 32, 1)[0];
+                b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 32, 1)[0];
             if (!bed) { this.retry_after = Date.now() + 60000; return; }
             this.retry_after = Date.now() + 60000; // a failed attempt (monsters near, bed blocked) waits a minute
             say(agent, 'It is night, going to sleep.');
