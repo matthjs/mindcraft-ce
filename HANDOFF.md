@@ -7,7 +7,14 @@ This repo is a fork of `mindcraft-ce/mindcraft-ce` (branch **`herobrine-desktop`
 
 It runs the Minecraft bot **Herobrine424318** on `minecraft.svcover.nl` (Java 26.3) with the local model **Qwen4-35B-A3B abliterated** (SC117 UD-IQ4_XS GGUF, 128k ctx) served by llama-server on the RTX 4090 (~23 GB VRAM, ~125 tok/s at best). `Mindcraft-CE/Andy-4.2` (Q8_0, Qwen3.5-9B, 32k ctx) is the stable fallback — the bot is currently running on it. The bot plays by itself through Mindcraft's native tool calling. `DESKTOP-SETUP.md` has the installation details; this file is the quick handoff.
 
-**State at 13:00 CET 2026-12-18:** `andy` tmux = Qwen4 server (log `~/llama.cpp/qwen4.log`, ~3 min to load), `bot` tmux = Mindcraft on `profiles/andy-qwen4.json`. The Qwen4 stall issue is fixed (VRAM overflow); see "Resolved: Qwen4 stalls".
+**State at ~15:25 CET 2026-12-18:** the user is rebooting the PC, so nothing is running. **Do not start the bot until the user says so.** To start after the reboot:
+```bash
+tmux new -d -s andy "bash ~/herobrine-setup/run-llama-server-qwen4.sh > ~/llama.cpp/qwen4.log 2>&1"   # Qwen4, ~3-6 min to load (503 until then)
+bash ~/herobrine-setup/restart-bot.sh 25                                                             # ViaProxy + Mindcraft (tmux bot)
+```
+Check: `curl -s 127.0.0.1:1234/health`, `nvidia-smi` (~22.9 GB; if >23.4 GB something else uses VRAM, see "Resolved: Qwen4 stalls"). The bot resumes its open plan (`bots/Herobrine/plan.md`) automatically after start.
+Bot status at shutdown: the grand bridge at Banzai's site (-279..-267, y108, z283..285) is finished. The current plan is getting 3 wool for its own bed (no own bed yet; villager beds are refused). Then the standing sub-goal applies: food plus iron gear (or better).
+Pending for the user: open the ViaProxy GUI on Windows within ~1 day (chat-signing certificate expires); optionally add `BRAVE_API_KEY` to `keys.json` for `webSearch`.
 
 ## What is running (tmux on the desktop)
 
@@ -69,6 +76,19 @@ Windows/WSL shutdown kills the tmux sessions — just rerun the two tmux command
 - Same file also guards `bot.attack`: never villager/zombie_villager/wandering_trader/iron_golem.
 - `src/agent/commands/tools/updatePlan.js`: the model keeps its own plan for multi-step jobs in `bots/Herobrine/plan.md` (gitignored). It is shown every turn as `<task_plan>` (`$TASK_PLAN` in `conversing.xml`), so long jobs survive memory summaries and restarts. `conversing.xml` `<work_protocol>` tells it to plan big jobs and to use `askClaude` instead of guessing.
 - `src/agent/commands/queries.js`: `webSearch(query)` uses the Brave Search API (needs `BRAVE_API_KEY` in `keys.json`; free tier; without the key it tells the model to use askClaude). `fetchPage(url, part?)` returns a page as plain text in 6000-char parts (picks the article/wiki content and strips menus). Both use a plain fetch with an honest user agent. Sites that refuse bots (e.g. minecraft.wiki returns 403 to Node clients) are reported, not worked around.
+- **Autonomy and safety additions (2026-12-18 afternoon):**
+  - `night_sleep` mode (`modes.js`): at night it sleeps in a free bed within 32 blocks that is not a villager bed; tool actions wait while it sleeps. With no bed, the running job is told once per night to stop travelling and shelter at base. At morning, an open-ended `stay` is stopped and the plan resumes.
+  - `protected_areas.js`:
+    - Villager beds (a villager within 8 blocks) are refused for `bot.sleep`/`activateBlock`.
+    - "Close what you open": gates, doors and trapdoors the bot opened are closed once it walks 2-4.5 blocks past; if it is already more than 6 away, it is told to go back.
+    - Ripe crops away from villagers may be harvested inside the protected base.
+  - Self-defense backs away from zombie villagers instead of attacking.
+  - Death: if a plan is open, it resumes after respawn (fix the cause first, fetch dropped items if safe; max 3 per 30 min). Owner `stop` clears the plan.
+  - Plan continuation: a turn that ended on chat while `plan.md` still has open steps is continued (max 2 continues with an unchanged plan). On restart, an open plan resumes. Messages that arrive mid-turn are injected between steps (`system.js` live queue). Prompt: quick owner requests first, then the plan; a new job replaces the plan.
+  - Tools: `unequip`; `givePlayer`/`discard` take off worn items automatically; `smeltItem` never burns its own input as fuel.
+  - Prompt: standing sub-goal to stay fed and work toward iron gear (own staircase tunnel, no caves), taking easy better gear.
+  - Logging: `settings.trace_logging` turns on `bots/Herobrine/trace.jsonl` (model steps with thinking/usage/timings, tool calls with args/status/ms/result/pos/health/food, messages, deaths) and `bots/Herobrine/reasoning.log`.
+  - Ideas not done yet: fewer failure `/msg`s to owners (only real blockers); keep pathfinding out of caves; trim the tool list using trace data; consider a reasoning budget of 1024.
 - `keys.json` is gitignored; `tmp-admin.mjs` and `scripts/listen.mjs` are untracked leftovers.
 
 ## Game world context (state as of 2026-12-17 evening, on the server — persists across reconnects)
