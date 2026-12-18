@@ -353,14 +353,56 @@ export const queryList = [
             const env = { ...process.env, HOME: os.homedir() };
             delete env.CLAUDECODE;
             delete env.CLAUDE_CODE_ENTRYPOINT;
+            console.log('[askClaude] question:', String(question).slice(0, 200));
             try {
                 const { stdout } = await execFileP(claude, ['-p', question, '--allowedTools', 'WebSearch,WebFetch', '--max-turns', '6'], {
                     cwd: process.cwd(), timeout: 120000, maxBuffer: 2 * 1024 * 1024, env
                 });
                 const answer = String(stdout).trim();
+                console.log('[askClaude] answer length:', answer.length);
                 return pad(answer ? answer.slice(0, 6000) : 'Claude returned no answer.');
             } catch (error) {
                 return pad('askClaude failed: ' + (error.stderr ? String(error.stderr).slice(0, 500) : error.message));
+            }
+        }
+    },
+    {
+        name: '!askDeepSeek',
+        description: 'Ask DeepSeek - an external AI expert that does NOT have internet access but knows a lot of general and Minecraft knowledge. Use it for a second opinion, planning help, calculations, or questions about Minecraft mechanics/redstone/farming when the wiki result is unclear. Returns DeepSeek\'s answer as text.',
+        params: {
+            'question': { type: 'string', description: 'A clear, self-contained question.' }
+        },
+        perform: async function (agent, question) {
+            console.log('[askDeepSeek] question:', String(question).slice(0, 200));
+            try {
+                const { getKey } = await import('../../utils/keys.js');
+                const key = getKey('DEEPSEEK_API_KEY');
+                const response = await fetch('https://api.deepseek.com/chat/completions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+                    body: JSON.stringify({
+                        model: 'deepseek-chat',
+                        messages: [
+                            { role: 'system', content: 'You are a concise Minecraft expert helping a Minecraft bot. Answer briefly and factually; say so when unsure.' },
+                            { role: 'user', content: question }
+                        ],
+                        max_tokens: 800,
+                        temperature: 0.3,
+                        stream: false
+                    }),
+                    signal: AbortSignal.timeout(60000)
+                });
+                if (!response.ok) {
+                    const body = await response.text();
+                    console.log('[askDeepSeek] HTTP error', response.status);
+                    return pad('askDeepSeek failed: HTTP ' + response.status + ' ' + body.slice(0, 300));
+                }
+                const data = await response.json();
+                const answer = data?.choices?.[0]?.message?.content?.trim();
+                console.log('[askDeepSeek] answer length:', answer ? answer.length : 0);
+                return pad(answer ? answer.slice(0, 6000) : 'DeepSeek returned no answer.');
+            } catch (error) {
+                return pad('askDeepSeek failed: ' + error.message);
             }
         }
     },
