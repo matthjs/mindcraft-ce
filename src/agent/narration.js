@@ -15,7 +15,7 @@ export function narrationConfig(profile = {}) {
 export function narrationInstructions(profile) {
     const {mode,every} = narrationConfig(profile);
     const voice = 'Player-facing messages must be brief, natural and useful: describe progress toward the player\'s goal. Keep tool names, internal modes, pathfinding details, coordinates, logs and implementation jargon out of routine chat unless the player asks for them. Do not recite health, weather, inventory or other status unless it matters to the request. A block already in place is satisfied, not a reason to retry or change goals. Automatic behaviors assist the player\'s task; they are not a new objective.';
-    const policy = mode === 'none' ? 'Execute tools without routine progress chatter. Still answer questions and report completion, blockers, or important failures.'
+    const policy = mode === 'none' ? 'Execute tools without routine progress chatter. Still answer questions and report completion, blockers, or important failures. When a player speaks to you, your reply text is what they receive (a private message) - write the answer itself in the reply text of your response, never call a tool to reply.'
         : mode === 'all' ? 'Include a brief factual user-facing update with each tool call. Execute the function natively as well; prose alone does not perform an action.'
             : `Give brief factual progress updates about every ${every} tool calls. Execute functions natively. Always report questions, important blockers and completion.`;
     return `${voice} ${policy}`;

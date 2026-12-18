@@ -38,8 +38,13 @@ const MEMORY_COMMANDS = new Set(memoryList.map(command => command.name));
  * True when a command is hidden for this agent: the map commands while `cartography_enabled` is off, the
  * camera's while fair play limits sight (its pictures show dark places lit), and world memory's while it is off.
  */
+// Bot-to-bot conversation commands (FOR OTHER BOTS ONLY): the model used startConversation to try to answer a
+// player and got "not a bot, cannot start conversation". Replies to players are simply the reply text.
+const OTHER_BOT_COMMANDS = new Set(['!startConversation', '!endConversation']);
+
 export function isCommandHidden(agent, name) {
     const commandName = name.startsWith('!') ? name : `!${name}`;
+    if (OTHER_BOT_COMMANDS.has(commandName)) return true;
     if (CAMERA_COMMANDS.has(commandName)) return !cameraIsFair(agent?.prompter?.profile, settings);
     if (MEMORY_COMMANDS.has(commandName)) return !agent?.worldMemory;
     return TOPOGRAPHY_COMMANDS.has(commandName) && topographyDisabled(agent);
