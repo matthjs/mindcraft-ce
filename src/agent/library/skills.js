@@ -1498,7 +1498,7 @@ export async function goToGoal(bot, goal) {
         if (destructivePath?.status === 'success') {
             log(bot, `Found destructive path.`);
         } else {
-            log(bot, `Path not found, but attempting to navigate anyway using destructive movements.`);
+            log(bot, `Path not found (non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s), attempting to navigate anyway using destructive movements.`);
         }
     }
 
