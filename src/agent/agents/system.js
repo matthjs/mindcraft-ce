@@ -309,5 +309,16 @@ export class AgentSystem {
             }
             this.saved=null;
         }
+        if(!this.agent.prompter.use_brain) {
+            // A restart in the middle of a turn reloads a history that ends on a tool result (or a new order),
+            // not on a finished reply: carry on instead of waiting for the owner to say "continue".
+            const turns=this.agent.history?.getHistory?.()||[];
+            const last=turns[turns.length-1];
+            if(last&&last.role!=='assistant') {
+                const speaker=String([...turns].reverse().find(t=>t.role==='user')?.content||'').match(/^([A-Za-z0-9_]{3,16}): /)?.[1];
+                if(['Banzai1943','John_Cover'].includes(speaker)) this.agent.last_sender=speaker;
+                setTimeout(()=>{this.handleMessage('system','The bot restarted mid-task and reloaded its memory. Continue the unfinished task from the conversation history without repeating steps that are already done.',()=>false).catch(error=>console.warn('Resume after restart failed:',error.message));},3000).unref?.();
+            }
+        }
     }
 }
