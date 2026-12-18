@@ -11,7 +11,7 @@ exec "$LLAMA" \
   -c 131072 -np 1 -ngl 99 -fa on -ctk q4_0 -ctv q4_0 \
   --jinja --chat-template-file "$TEMPLATE" --alias qwen4 \
   --lazy-mode off --load-mode none -ot "per_layer_token_embd\.weight=CPU" \
-  --cache-ram 0 --ctx-checkpoints 0 \
+  --cache-ram 0 --ctx-checkpoints 8 -cms 1024 \
   --reasoning-budget 2048 --reasoning-budget-message "Stop thinking. Act now: call the next native tool or give a short answer." \
   --host 127.0.0.1 --port 1234 \
   --temp 1.0 --top-p 0.95 --top-k 20 --repeat-penalty 1.0 --min-p 0
