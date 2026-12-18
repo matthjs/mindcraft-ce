@@ -48,6 +48,7 @@ export class TaskAgent {
         // Who gets the model's next text reply. With tool_narration 'none' text that comes with a tool call is
         // normally not sent; but an answer to a player must go out, even when the bot keeps working in the same step.
         let replySource=conversation&&this.source&&!['system',this.agent.name,'ADMIN'].includes(this.source)?this.source:null;
+        let replyNudged=false; // the model was told once to write the reply it left out
         let executed=0;
         const callLimit=settings.agent_max_tool_calls??80;
         const batchLimit=settings.max_tool_calls_per_response??12;
@@ -66,7 +67,10 @@ export class TaskAgent {
                     else {
                         history.push({role:'user',content:`[Update from ${item.source}]: ${item.message}`});
                         // A message that reached the running turn mid-job gets the reply, not the turn's starter.
-                        if(item.source&&!['system',this.agent.name].includes(item.source)) replySource=item.source;
+                        if(item.source&&!['system',this.agent.name].includes(item.source)) {
+                            if(replySource!==item.source) replyNudged=false;
+                            replySource=item.source;
+                        }
                     }
                 }
                 if(this.cancelJob||shouldInterrupt()) break;
@@ -181,6 +185,12 @@ export class TaskAgent {
                         if(recentCall.count>=6) stuck=true;
                     }
                     if(handoff) break;
+                }
+                // The model often puts its answer in the thinking and calls the next tool with no reply text at all.
+                // Ask it once, plainly, to write that answer as the reply text of the next response.
+                if(replySource&&!replyNudged) {
+                    replyNudged=true;
+                    history.push({role:'user',content:`You have not written the reply to ${replySource} yet. Write the answer itself as the reply text of your very next response - that text is sent to ${replySource} as a private message - and call any tools you need in the same response.`});
                 }
                 await this.agent.history?.save();
                 if(handoff) return {...handoff,steps:step,usedTool};
