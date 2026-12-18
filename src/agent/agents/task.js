@@ -81,12 +81,17 @@ export class TaskAgent {
                     const who=replySource;
                     let answer='';
                     narrator.startThinking();
+                    // No tools are offered in this request, and the prompt says to use native tools: say plainly that
+                    // this step is only the answer, so the model does not write tool-call markup into the reply.
+                    history.push({role:'system',content:`${who} is waiting for your reply. Write only the reply text now - do not call or write any tool (none are offered in this step); your work goes on in the next step.`});
                     try { [answer]=await this.agent.prompter.promptTools(history,[]); }
                     catch(error) { if(this.cancelJob||shouldInterrupt()) break; console.warn('Reply request failed:',error.message); }
+                    finally { history.pop(); }
                     narrator.endThinking();
                     if(this.cancelJob||shouldInterrupt()) break;
-                    const reply=chatText(String(answer??'')).trim();
-                    if(reply&&!/^\s*Tool call\s+[A-Za-z_]\w*\s*:/.test(reply)) {
+                    // The model may still append tool-call markup as text: never send that to a player.
+                    const reply=chatText(String(answer??'')).split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].trim();
+                    if(reply) {
                         const previous=narrator.source;
                         narrator.source=who;
                         await narrator.assistant(reply,{hasCalls:false});
