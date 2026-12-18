@@ -17,9 +17,21 @@ export function isProtected(pos) {
     return null;
 }
 
+// Harvesting ripe crops is normal farm use, not breaking the base - except next to villagers (breeder food).
+const CROPS = { wheat: 7, carrots: 7, potatoes: 7, beetroots: 3, melon: null, pumpkin: null, sweet_berry_bush: 2, cocoa: 2 };
+export function isHarvestable(bot, block) {
+    if (!block || !(block.name in CROPS)) return false;
+    const ripe = CROPS[block.name];
+    if (ripe !== null) {
+        const p = block.getProperties?.() ?? {};
+        if (Number(p.age) < ripe) return false;
+    }
+    return !Object.values(bot?.entities ?? {}).some(e => e.name === 'villager' && e.position.distanceTo(block.position) <= 8);
+}
+
 const safeToBreak = Movements.prototype.safeToBreak;
 Movements.prototype.safeToBreak = function (block) {
-    if (isProtected(block?.position)) return false;
+    if (isProtected(block?.position) && !isHarvestable(this.bot, block)) return false;
     return safeToBreak.call(this, block);
 };
 
@@ -44,6 +56,7 @@ const PROTECTED_MOBS = new Set(['villager', 'zombie_villager', 'wandering_trader
 export function protectAreas(bot) {
     guardMethod(bot, 'dig', block => {
         const area = isProtected(block?.position);
+        if (area && isHarvestable(bot, block)) return null;
         return area && `Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`;
     });
     // Villagers (and their golems) are never hit, whatever the reason.
