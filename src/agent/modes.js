@@ -256,7 +256,7 @@ const modes_list = [
                 // running job once per night; it arrives between steps like an owner message.
                 if (!this.warned_tonight && agent.agentSystem) {
                     this.warned_tonight = true;
-                    agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 32 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and only do safe work there (crafting, sorting chests, planning) until morning, then continue the plan. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
+                    agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 32 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and use the night for the steps of <task_plan> that can be done there: design or improve blueprints (saveBlueprint), craft the parts they need, smelt, store loot. Do not just wait. Continue the outdoor steps at morning. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
                         .catch(error => console.warn('Night warning failed:', error.message));
                 }
                 this.retry_after = Date.now() + 60000; return;
