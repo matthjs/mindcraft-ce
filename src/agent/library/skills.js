@@ -1440,11 +1440,25 @@ const SNOW = new Set(['snow', 'snow_block', 'powder_snow']);
  * Would goToPosition stop a walk that digs this block with the best tool the bot has: one it can't harvest, and
  * not snow? Route planning leaves such blocks out, so a route goes round stone the bot has no pickaxe for instead
  * of planning through it and being stopped at the first block, again on every try.
+ *
+ * The A* asks this for every candidate block of every expanded node, and answering calls bestHarvestTool
+ * (nbt.simplify and digTime for each held item). The answer depends only on the block type and the tool set,
+ * so it is cached per block type until the inventory changes.
  */
-function walkStopsAt(bot, block) {
-    if (!block?.type || typeof block.canHarvest !== 'function' || SNOW.has(block.name)) return false;
-    const tool = bot.pathfinder?.bestHarvestTool?.(block) ?? null;
-    return !block.canHarvest(tool ? tool.type : null);
+function walkStopCheck(bot) {
+    let signature = null, byType = new Map();
+    return block => {
+        if (!block?.type || typeof block.canHarvest !== 'function' || SNOW.has(block.name)) return false;
+        const tools = (bot.inventory?.items?.() ?? []).map(item => item.type).sort((a, b) => a - b).join(',');
+        if (tools !== signature) { signature = tools; byType = new Map(); }
+        let stops = byType.get(block.type);
+        if (stops === undefined) {
+            const tool = bot.pathfinder?.bestHarvestTool?.(block) ?? null;
+            stops = !block.canHarvest(tool ? tool.type : null);
+            byType.set(block.type, stops);
+        }
+        return stops;
+    };
 }
 
 // How long the path search may think for a goal this far away. The A* has to expand a corridor of cells, so a
@@ -1458,6 +1472,14 @@ export function pathSearchBudget(bot, goal) {
             ? new Vec3(goal.x, Number.isFinite(goal.y) ? goal.y : bot.entity.position.y, goal.z) : null);
     const dist = target ? bot.entity.position.distanceTo(target) : 0;
     return Math.max(1000, Math.min(15000, Math.round(1500 + dist * 60)));
+}
+
+// A timed-out route search says only that its budget ran out, not that no route exists: retry with this
+// much (3x the distance-based budget, at least 10 s, at most 20 s). The snowy hills around the base time out
+// on 25-block hops at the plain budget. A search that finds a route returns at once, so a larger budget only
+// costs time when there is really no route to find.
+export function pathRetryBudget(budgetMs) {
+    return Math.min(20000, Math.max(budgetMs * 3, 10000));
 }
 
 export async function goToGoal(bot, goal) {
@@ -1479,26 +1501,38 @@ export async function goToGoal(bot, goal) {
     nonDestructiveMovements.digCost = 10;
 
     const destructiveMovements = new pf.Movements(bot);
+    const stopsAt = walkStopCheck(bot);
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
+    // Parkour and sprinting stay on as the game's default (sprinting also follows settings.allow_sprinting,
+    // see protected_areas.js); they only ever run on a route the search has completed - a failed search no
+    // longer falls through to goto(), which used to walk partial routes it had not finished planning.
     for (const movements of [nonDestructiveMovements, destructiveMovements]) {
-        movements.exclusionAreasBreak?.push(block => (walkStopsAt(bot, block) ? 100 : 0));
-        // Parkour nodes jump gaps that may be a ravine mouth; keep them off. Sprinting stays as the settings
-        // allow it (settings.allow_sprinting, see protected_areas.js): the pathfinder simulates the sprint
-        // before using it, and the blind walk that actually carried the bot off the rim is gone (failed
-        // searches no longer fall through to goto()).
-        movements.allowParkour = false;
+        movements.exclusionAreasBreak?.push(block => (stopsAt(block) ? 100 : 0));
     }
 
     let final_movements = destructiveMovements;
 
     const pathfind_timeout = pathSearchBudget(bot, goal); // 1 s was too short for far goals (see pathSearchBudget)
-    const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
+    // A timeout only says the search ran out of time, not that no route exists: the snowy hills around the base
+    // time out on 25-block hops at the distance-based budget, and with the blind walk gone (below) a timed-out
+    // search used to leave the bot standing at the base. A timed-out search is retried once with a much larger
+    // budget; goto() is given the budget that found the path.
+    let usedBudget = pathfind_timeout;
+    const findPath = async movements => {
+        const first = await searchPath(bot, movements, goal, pathfind_timeout);
+        if (first?.status !== 'timeout' || bot.interrupt_code) return first;
+        const bigger = pathRetryBudget(pathfind_timeout);
+        const second = await searchPath(bot, movements, goal, bigger);
+        if (second?.status === 'success') usedBudget = bigger;
+        return second;
+    };
+    const nonDestructivePath = await findPath(nonDestructiveMovements);
     if (bot.interrupt_code) return false;
     if (nonDestructivePath?.status === 'success') {
         final_movements = nonDestructiveMovements;
         log(bot, `Found non-destructive path.`);
     } else {
-        const destructivePath = await searchPath(bot, destructiveMovements, goal, pathfind_timeout);
+        const destructivePath = await findPath(destructiveMovements);
         if (bot.interrupt_code) return false;
         if (destructivePath?.status === 'success') {
             log(bot, `Found destructive path.`);
@@ -1508,7 +1542,7 @@ export async function goToGoal(bot, goal) {
             // search turned into a blind walk across whatever terrain lies between here and the goal - that is
             // how the bot walked off a ravine rim and died (26-block fall, -234,63,255). Fail here and let the
             // model choose a closer waypoint instead.
-            const status = `non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s`;
+            const status = `non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s (retried at ${Math.round(pathRetryBudget(pathfind_timeout) / 100) / 10} s)`;
             log(bot, `No path found (${status}). Not moving; pick a closer waypoint or another route.`);
             throw new Error(`No path to the goal was found (${status}).`);
         }
@@ -1517,10 +1551,10 @@ export async function goToGoal(bot, goal) {
     const doorCheckInterval = startDoorInterval(bot);
     const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
 
-    // goto runs its own search while walking with thinkTimeout (5 s by default): give it the same distance-based
-    // budget as the pre-search, and put the old value back afterwards.
+    // goto runs its own search while walking with thinkTimeout (5 s by default): give it the budget that found
+    // the path, and put the old value back afterwards.
     const thinkTimeout = bot.pathfinder.thinkTimeout;
-    bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, pathfind_timeout);
+    bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, usedBudget);
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);
