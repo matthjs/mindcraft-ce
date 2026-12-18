@@ -1,4 +1,5 @@
 import { History } from './history.js';
+import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
@@ -179,6 +180,11 @@ export class Agent {
         const respondFunc = async (username, message, { fromDashboard = false, whisper = false } = {}) => {
             if (message === "") return;
             if (username === this.name || username === this.bot?.username) return; // never answer itself
+            if (fromDashboard || (whisper && ['Banzai1943','John_Cover'].includes(username))) {
+                // Only an owner's own message can lift the base protection (30 min), never the model.
+                if (/\bunlock base\b/i.test(message)) { setProtectionUnlocked(30 * 60 * 1000); console.log('[protect] base UNLOCKED by ' + username + ' for 30 min'); }
+                else if (/\block base\b/i.test(message)) { setProtectionUnlocked(0); console.log('[protect] base locked by ' + username); }
+            }
             if (!fromDashboard) {
                 if (!whisper) {
                     // Public chat: the bot decides whether to chime in, and only ever roleplays as Herobrine.

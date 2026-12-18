@@ -122,6 +122,8 @@ const settings = {
     // Memory is saved automatically. true restores it on startup; false starts a fresh conversation.
     "load_memory": true, // keep the conversation/memory across bot restarts
     "init_message": "", // sends to all on spawn
+    // Blocks inside these boxes are never broken (dig, collectBlocks and pathfinder digging all refuse). Placing is still allowed.
+    "protected_areas": [{ "name": "base", "x1": -350, "y1": 80, "z1": 295, "x2": -315, "y2": 130, "z2": 345 }],
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,
