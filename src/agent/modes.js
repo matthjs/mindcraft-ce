@@ -224,12 +224,19 @@ const modes_list = [
             if (bot.isSleeping || Date.now() < this.retry_after || !bot.time) return;
             const t = bot.time.timeOfDay;
             const night = (t >= 12542 && t <= 23459) || bot.thunderState > 0;
-            if (!night) return;
+            if (!night) { this.warned_tonight = false; return; }
             if (world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 8)) return; // self_defense first
             const bed = world.getNearestBlocksWhere(bot, b => b?.name?.endsWith('_bed') &&
                 b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 32, 1)[0];
             if (!bed) {
                 if (!this.logged_no_bed) { console.log('[night_sleep] night, but no free non-villager bed within 32 blocks'); this.logged_no_bed = true; }
+                // No bed in reach: the owner's rule is no travelling or gathering at night (mobs, caves). Tell the
+                // running job once per night; it arrives between steps like an owner message.
+                if (!this.warned_tonight && agent.agentSystem) {
+                    this.warned_tonight = true;
+                    agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 32 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and only do safe work there (crafting, sorting chests, planning) until morning, then continue the plan. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
+                        .catch(error => console.warn('Night warning failed:', error.message));
+                }
                 this.retry_after = Date.now() + 60000; return;
             }
             this.logged_no_bed = false;
