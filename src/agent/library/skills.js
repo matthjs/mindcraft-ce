@@ -1482,10 +1482,10 @@ export async function goToGoal(bot, goal) {
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
     for (const movements of [nonDestructiveMovements, destructiveMovements]) {
         movements.exclusionAreasBreak?.push(block => (walkStopsAt(bot, block) ? 100 : 0));
-        // Both default to sprinting and parkour: the executor sprint-jumps along ordinary nodes too (not only
-        // parkour ones), and near a drop the extra speed carries the bot past the node and off the edge; parkour
-        // nodes jump gaps that may be a ravine mouth. Walk: it is the only way a planned path can be trusted.
-        movements.allowSprinting = false;
+        // Parkour nodes jump gaps that may be a ravine mouth; keep them off. Sprinting stays as the settings
+        // allow it (settings.allow_sprinting, see protected_areas.js): the pathfinder simulates the sprint
+        // before using it, and the blind walk that actually carried the bot off the rim is gone (failed
+        // searches no longer fall through to goto()).
         movements.allowParkour = false;
     }
 
@@ -2511,10 +2511,119 @@ export async function digDown(bot, distance = 10) {
     return true;
 }
 
+// Cave escape: a cave of stone has no walkable way out when the bot has no pickaxe (walkStopsAt refuses to
+// plan through blocks it cannot harvest), so the pathfinder exhausts the cave pocket and returns noPath - no
+// search budget would find a route because none exists. GoToSurface therefore digs a staircase up instead:
+// clear the two blocks in front and one level up, step up onto the block in front, repeat.
+const ESCAPE_LIQUIDS = new Set(['water', 'lava', 'flowing_water', 'flowing_lava', 'bubble_column']);
+const ESCAPE_FALLING = new Set(['sand', 'gravel', 'red_sand', 'suspicious_sand', 'suspicious_gravel']);
+const isAirName = name => !name || name === 'air' || name === 'cave_air' || name === 'void_air';
+
+// Out of the cave: sky all the way up above the bot's head, and a way out of the stairwell onto the surface
+// (a free cell to walk into, or a block one up to jump onto).
+function hasOpenSky(bot, p) {
+    const top = bot.game?.buildHeight ?? 320;
+    for (let y = p.y + 2; y <= top; y++) {
+        const block = bot.blockAt(new Vec3(p.x, y, p.z));
+        if (block && !isAirName(block.name)) return false;
+    }
+    return true;
+}
+function canStepOut(bot, p) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const bx = p.x + dx, bz = p.z + dz;
+        const atFeet = bot.blockAt(new Vec3(bx, p.y, bz));
+        const atHead = bot.blockAt(new Vec3(bx, p.y + 1, bz));
+        if (!atFeet || !atHead) continue;
+        if (isAirName(atFeet.name) && isAirName(atHead.name)) {
+            const floor = bot.blockAt(new Vec3(bx, p.y - 1, bz));
+            if (floor && !isAirName(floor.name) && !ESCAPE_LIQUIDS.has(floor.name)) return true; // walk out
+        } else if (!isAirName(atFeet.name) && !ESCAPE_LIQUIDS.has(atFeet.name) && isAirName(atHead.name)) {
+            const above = bot.blockAt(new Vec3(bx, p.y + 2, bz));
+            if (above && isAirName(above.name)) return true; // jump onto it and out
+        }
+    }
+    return false;
+}
+
+// How long this block takes to break with the best thing the bot carries (hand included).
+function escapeDigMs(bot, block) {
+    if (isAirName(block?.name)) return 0;
+    let tool = null;
+    try { tool = bot.pathfinder?.bestHarvestTool?.(block) ?? null; } catch {}
+    try {
+        return block.digTime(tool ? tool.type : null, false, false, false, [], bot.entity?.effects ?? {});
+    } catch { return Infinity; }
+}
+
+// Can the bot dig its way one block up in this direction? The block in front (its top is the new floor) must
+// be solid, the two cells above it openable, and nothing above them may be water/lava (it would pour in) or
+// sand/gravel (it would fall on the bot). Rock that would take forever by hand (obsidian) is skipped too.
+function canDigStaircaseStep(bot, feet, [dx, dz]) {
+    const bx = feet.x + dx, bz = feet.z + dz;
+    const floor = bot.blockAt(new Vec3(bx, feet.y, bz));
+    if (!floor || isAirName(floor.name) || ESCAPE_LIQUIDS.has(floor.name)) return false;
+    for (const y of [feet.y + 1, feet.y + 2]) {
+        const cell = bot.blockAt(new Vec3(bx, y, bz));
+        if (!cell || ESCAPE_LIQUIDS.has(cell.name)) return false;
+        if (!isAirName(cell.name) && escapeDigMs(bot, cell) > 15000) return false;
+    }
+    const above = bot.blockAt(new Vec3(bx, feet.y + 3, bz));
+    if (above && (ESCAPE_LIQUIDS.has(above.name) || ESCAPE_FALLING.has(above.name))) return false;
+    return true;
+}
+
+async function digStaircaseUp(bot, maxSteps = 96) {
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let last = null, dug = 0;
+    bot.modes?.pause?.('unstuck'); // digging by hand takes seconds per block; do not "move away" mid-step
+    try {
+        for (let step = 0; step < maxSteps; step++) {
+            if (bot.interrupt_code) return false;
+            const p = bot.entity.position.floored();
+            if (hasOpenSky(bot, p) && canStepOut(bot, p)) {
+                log(bot, `Reached the surface at (${p.x}, ${p.y}, ${p.z}) after digging ${dug} blocks.`);
+                return true;
+            }
+            const order = last ? [last, ...dirs.filter(d => d[0] !== last[0] || d[1] !== last[1])] : dirs;
+            const dir = order.find(d => canDigStaircaseStep(bot, p, d));
+            if (!dir) {
+                log(bot, `Cannot dig upward from (${p.x}, ${p.y}, ${p.z}): water, lava, falling sand or unbreakable rock is in the way here. Try another spot or find the cave opening.`);
+                return false;
+            }
+            last = dir;
+            const bx = p.x + dir[0], bz = p.z + dir[1];
+            for (const y of [p.y + 1, p.y + 2]) {
+                const cell = bot.blockAt(new Vec3(bx, y, bz));
+                if (!cell || isAirName(cell.name)) continue;
+                try {
+                    try { await bot.tool?.equipForBlock?.(cell); } catch {}
+                    await bot.dig(cell, true);
+                    dug++;
+                } catch (error) {
+                    log(bot, `Could not dig ${cell.name} at (${bx}, ${y}, ${bz}): ${error.message}`);
+                    return false;
+                }
+            }
+            try {
+                await goToGoal(bot, new pf.goals.GoalBlock(bx, p.y + 1, bz));
+            } catch (error) {
+                log(bot, `Dug the step at (${bx}, ${p.y + 1}, ${bz}) but could not climb onto it: ${error.message}`);
+                return false;
+            }
+        }
+        log(bot, `Still underground after digging ${dug} blocks; stopping.`);
+        return false;
+    } finally {
+        bot.modes?.unpause?.('unstuck');
+    }
+}
+
 export async function goToSurface(bot) {
     assertActionOwner(bot);
     /**
-     * Navigate to the surface (highest non-air block at current x,z).
+     * Navigate to the surface (highest non-air block at current x,z). Walks there when a way exists; if none
+     * does (trapped in a cave), digs a staircase straight up to the open air.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {Promise<boolean>} true if the surface was reached, false otherwise.
      **/
@@ -2524,10 +2633,14 @@ export async function goToSurface(bot) {
         if (!block || block.name === 'air' || block.name === 'cave_air') {
             continue;
         }
-        await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0); // this will probably work most of the time but a custom mining and towering up implementation could be added if needed
-        log(bot, `Going to the surface at y=${y+1}.`);
-        return true;
+        if (await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0)) {
+            log(bot, `Going to the surface at y=${y+1}.`);
+            return true;
+        }
+        log(bot, `No walk to the surface at y=${y+1} exists; digging a staircase up instead.`);
+        return await digStaircaseUp(bot);
     }
+    log(bot, 'Could not find the surface above here.');
     return false;
 }
 

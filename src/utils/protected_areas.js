@@ -31,9 +31,15 @@ export function isHarvestable(bot, block) {
 }
 
 // Sprinting burns hunger about 10x faster than walking; with little food around, walk unless allowed.
+// As in vanilla, a nearly starving player (food 6 or less) cannot sprint either. An explicit
+// movements.allowSprinting = false (walkToCoordinates) still turns it off.
 Object.defineProperty(Movements.prototype, 'allowSprinting', {
     configurable: true,
-    get() { return settings.allow_sprinting === false ? false : (this._allowSprinting ?? true); },
+    get() {
+        if (settings.allow_sprinting === false) return false;
+        if ((this.bot?.food ?? 20) <= 6) return false;
+        return this._allowSprinting ?? true;
+    },
     set(value) { this._allowSprinting = value; },
 });
 

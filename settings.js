@@ -198,7 +198,7 @@ const settings = {
     "topography_perception_timeout_ms": 1500, // settings.js only
 
     "log_all_prompts": false, // log ALL prompts to file
-    "allow_sprinting": false, // false: the bot walks instead of sprinting (much slower hunger drain)
+    "allow_sprinting": true, // true: sprint on paths the pathfinder simulated as safe (skipped when food is low, see protected_areas.js); false: always walk, much slower hunger drain
     "trace_logging": true, // debug logs for analysis: bots/<name>/trace.jsonl (model steps, tool calls, messages, deaths) and bots/<name>/reasoning.log (thinking)
 };
 

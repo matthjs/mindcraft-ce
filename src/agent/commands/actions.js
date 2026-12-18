@@ -500,7 +500,7 @@ export const actionsList = [
     },
     {
         name: '!goToSurface',
-        description: 'Moves the bot to the highest block above it (usually the surface).',
+        description: 'Moves the bot to the highest block above it (usually the surface). Walks there when a way exists; if trapped underground with no walkable way out, digs a staircase up to the open air (slow by hand, fast with a pickaxe).',
         params: {},
         perform: runAsAction(async (agent) => {
             return await skills.goToSurface(agent.bot);
