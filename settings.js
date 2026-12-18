@@ -124,6 +124,8 @@ const settings = {
     "init_message": "", // sends to all on spawn
     // Blocks inside these boxes are never broken (dig, collectBlocks and pathfinder digging all refuse). Placing is still allowed.
     "protected_areas": [{ "name": "base", "x1": -350, "y1": 80, "z1": 295, "x2": -315, "y2": 130, "z2": 345 }],
+    // Gates/doors that may be closed but never opened by the bot (owner can say "unlock gate" for 10 min). Breeder gate.
+    "locked_gates": [{ "x": -330, "y": 91, "z": 311 }],
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,

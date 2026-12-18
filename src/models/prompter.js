@@ -286,6 +286,11 @@ export class Prompter {
             try { notes = readFileSync(`./bots/${this.agent.name}/world_notes.md`, 'utf8').trim(); } catch {}
             prompt = prompt.replaceAll('$WORLD_NOTES', notes);
         }
+        if (prompt.includes('$TASK_PLAN')) {
+            let plan = '';
+            try { plan = readFileSync(`./bots/${this.agent.name}/plan.md`, 'utf8').trim(); } catch {}
+            prompt = prompt.replaceAll('$TASK_PLAN', plan || '(no active plan)');
+        }
         if (prompt.includes('$TO_SUMMARIZE'))
             prompt = prompt.replaceAll('$TO_SUMMARIZE', stringifyTurns(to_summarize));
         if (prompt.includes('$CONVO'))

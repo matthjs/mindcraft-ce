@@ -23,18 +23,40 @@ Movements.prototype.safeToBreak = function (block) {
     return safeToBreak.call(this, block);
 };
 
-export function protectAreas(bot) {
-    // mineflayer's digging plugin assigns bot.dig after login, so wrap it whenever it is (re)assigned.
+// Wraps a bot method that mineflayer plugins assign after login, whenever it is (re)assigned.
+function guardMethod(bot, name, check) {
     let guarded;
-    const wrap = dig => async (block, ...args) => {
-        const area = isProtected(block?.position);
-        if (area) throw new Error(`Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`);
-        return dig.call(bot, block, ...args);
+    const wrap = fn => async (...args) => {
+        const refusal = check(...args);
+        if (refusal) throw new Error(refusal);
+        return fn.call(bot, ...args);
     };
-    if (bot.dig) guarded = wrap(bot.dig);
-    Object.defineProperty(bot, 'dig', {
+    if (typeof bot[name] === 'function') guarded = wrap(bot[name]);
+    Object.defineProperty(bot, name, {
         configurable: true, enumerable: true,
         get: () => guarded,
-        set: dig => { guarded = typeof dig === 'function' ? wrap(dig) : dig; },
+        set: fn => { guarded = typeof fn === 'function' ? wrap(fn) : fn; },
+    });
+}
+
+const PROTECTED_MOBS = new Set(['villager', 'zombie_villager', 'wandering_trader', 'iron_golem']);
+let gatesUnlockedUntil = 0;
+export function setGatesUnlocked(ms) { gatesUnlockedUntil = ms > 0 ? Date.now() + ms : 0; }
+
+export function protectAreas(bot) {
+    guardMethod(bot, 'dig', block => {
+        const area = isProtected(block?.position);
+        return area && `Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`;
+    });
+    // Villagers (and their golems) are never hit, whatever the reason.
+    guardMethod(bot, 'attack', entity => PROTECTED_MOBS.has(entity?.name) &&
+        `Refused: never attack a ${entity.name}. Villagers must not be harmed.`);
+    // Locked gates/doors (settings.locked_gates) may be closed but not opened, unless an owner said "unlock gate".
+    guardMethod(bot, 'activateBlock', block => {
+        const p = block?.position;
+        if (!p || Date.now() < gatesUnlockedUntil) return null;
+        if (!(settings.locked_gates ?? []).some(g => g.x === p.x && g.y === p.y && g.z === p.z)) return null;
+        const open = block.getProperties?.().open;
+        return open === false && `Refused: the ${block.name} at ${p} is locked to keep the villagers in. Leave it closed; only an owner can unlock it.`;
     });
 }

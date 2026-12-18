@@ -4,6 +4,7 @@ import { getBlockId, getItemId, normalizeMinecraftName } from '../../utils/mcdat
 import settings from '../settings.js';
 import PlaceBlockAt from './tools/placeBlockAt.js';
 import FillBlocks from './tools/fillBlocks.js';
+import UpdatePlan from './tools/updatePlan.js';
 import ExecuteCode from './tools/executeCode.js';
 import GenerateAugment from './tools/generateAugment.js';
 import SearchSkills from './tools/searchSkills.js';
@@ -14,7 +15,7 @@ import StatefulPlaceBlockAt from './tools/stateful_place_block.js';
 import WalkToCoordinates from './tools/walk_to_coordinates.js';
 import { visionSettings } from '../vision/vision_settings.js';
 
-const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks()];
+const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks(), new UpdatePlan()];
 const buildingExtras = [new StatefulPlaceBlockAt(), new WalkToCoordinates(), inspectBlock, inspectBlocks, inspectBuilding, ...extras.slice(1)];
 const codeTools = new Set(['newAction', 'executeCode', 'generateAugment']);
 const unblockable = new Set(['stop', 'stats', 'inventory', 'goal']);
