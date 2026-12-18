@@ -1474,18 +1474,10 @@ export function pathSearchBudget(bot, goal) {
     return Math.max(1000, Math.min(15000, Math.round(1500 + dist * 60)));
 }
 
-// A timed-out route search says only that its budget ran out, not that no route exists: retry with this
-// much (3x the distance-based budget, at least 10 s, at most 20 s). The snowy hills around the base time out
-// on 25-block hops at the plain budget. A search that finds a route returns at once, so a larger budget only
-// costs time when there is really no route to find.
-export function pathRetryBudget(budgetMs) {
-    return Math.min(20000, Math.max(budgetMs * 3, 10000));
-}
-
 // The unstuck mode interrupts any action after 20 s without the bot reaching a new block (modes.js). A route
-// search can legitimately think longer than that without the bot moving (budgets up to 20 s, plus a retry),
-// and digging a staircase out of a cave is slow by hand, so those skills count themselves here and the mode
-// stands aside instead of cancelling the action with moveAway.
+// search can legitimately think longer than that without the bot moving (budget up to 15 s, plus goto's own
+// search), and digging a staircase out of a cave is slow by hand, so those skills count themselves here and
+// the mode stands aside instead of cancelling the action with moveAway.
 let navigationWork = 0;
 export function isDoingNavigationWork() {
     return navigationWork > 0;
@@ -1518,9 +1510,8 @@ async function goToGoalForReal(bot, goal) {
     const destructiveMovements = new pf.Movements(bot);
     const stopsAt = walkStopCheck(bot);
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
-    // Parkour and sprinting stay on as the game's default (sprinting also follows settings.allow_sprinting,
-    // see protected_areas.js); they only ever run on a route the search has completed - a failed search no
-    // longer falls through to goto(), which used to walk partial routes it had not finished planning.
+    // Parkour and sprinting stay on as the game's and the base bot's default (sprinting also follows
+    // settings.allow_sprinting, see protected_areas.js).
     for (const movements of [nonDestructiveMovements, destructiveMovements]) {
         movements.exclusionAreasBreak?.push(block => (stopsAt(block) ? 100 : 0));
     }
@@ -1528,48 +1519,33 @@ async function goToGoalForReal(bot, goal) {
     let final_movements = destructiveMovements;
 
     const pathfind_timeout = pathSearchBudget(bot, goal); // 1 s was too short for far goals (see pathSearchBudget)
-    // A timeout only says the search ran out of time, not that no route exists: the snowy hills around the base
-    // time out on 25-block hops at the distance-based budget, and with the blind walk gone (below) a timed-out
-    // search used to leave the bot standing at the base. A timed-out search is retried once with a much larger
-    // budget; goto() is given the budget that found the path.
-    let usedBudget = pathfind_timeout;
-    const findPath = async movements => {
-        const first = await searchPath(bot, movements, goal, pathfind_timeout);
-        if (first?.status !== 'timeout' || bot.interrupt_code) return first;
-        const bigger = pathRetryBudget(pathfind_timeout);
-        const second = await searchPath(bot, movements, goal, bigger);
-        if (second?.status === 'success') usedBudget = bigger;
-        return second;
-    };
-    const nonDestructivePath = await findPath(nonDestructiveMovements);
+    const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
     if (bot.interrupt_code) return false;
     if (nonDestructivePath?.status === 'success') {
         final_movements = nonDestructiveMovements;
         log(bot, `Found non-destructive path.`);
     } else {
-        const destructivePath = await findPath(destructiveMovements);
+        const destructivePath = await searchPath(bot, destructiveMovements, goal, pathfind_timeout);
         if (bot.interrupt_code) return false;
         if (destructivePath?.status === 'success') {
             log(bot, `Found destructive path.`);
         } else {
-            // No path: do NOT fall through to goto(). goto() searches in slices and walks every partial path it
-            // gets back while thinking (the closest node found so far, aimed straight at the goal), so a failed
-            // search turned into a blind walk across whatever terrain lies between here and the goal - that is
-            // how the bot walked off a ravine rim and died (26-block fall, -234,63,255). Fail here and let the
-            // model choose a closer waypoint instead.
-            const status = `non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s (retried at ${Math.round(pathRetryBudget(pathfind_timeout) / 100) / 10} s)`;
-            log(bot, `No path found (${status}). Not moving; pick a closer waypoint or another route.`);
-            throw new Error(`No path to the goal was found (${status}).`);
+            // No route was found within the budget (common in hilly or snowy terrain, where the A* needs far
+            // more nodes than the search has time for). Keep the game's and the base bot's behaviour: goto()
+            // starts walking the best partial route toward the goal while its own search keeps thinking, so the
+            // bot still makes progress; it stops again as soon as goto()'s search runs out (a full route found
+            // later is followed to the end). Removing this walk left the bot standing still in rough terrain.
+            log(bot, `Path not found (non-destructive search: ${nonDestructivePath?.status ?? 'none'}, destructive search: ${destructivePath?.status ?? 'none'}, budget ${Math.round(pathfind_timeout / 100) / 10} s), attempting to navigate anyway using destructive movements.`);
         }
     }
 
     const doorCheckInterval = startDoorInterval(bot);
     const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
 
-    // goto runs its own search while walking with thinkTimeout (5 s by default): give it the budget that found
-    // the path, and put the old value back afterwards.
+    // goto runs its own search while walking with thinkTimeout (5 s by default): give it the same distance-based
+    // budget as the pre-search, and put the old value back afterwards.
     const thinkTimeout = bot.pathfinder.thinkTimeout;
-    bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, usedBudget);
+    bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, pathfind_timeout);
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);

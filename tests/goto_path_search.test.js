@@ -118,33 +118,3 @@ test('cancelling either search prevents navigation from starting', async () => {
         assert.equal(searches, cancelOn);
     }
 });
-
-test('a search that times out is retried with a bigger budget instead of leaving the bot standing', async () => {
-    const version = '1.21.11';
-    setSettings({ ...settings, minecraft_version: version, host: '127.0.0.1', port: 1, auth: 'offline' });
-    const loader = initBot('GameData');
-    loader.on('error', () => {});
-    loader.emit('login');
-    loader.end();
-    const timeouts = [];
-    let searches = 0, gotoThink = null;
-    const bot = {
-        registry: minecraftData(version), version, game: { minY: -64 },
-        entity: { position: new Vec3(0, 64, 0) }, output: '',
-        pathfinder: {
-            *getPathFromTo(_movements, _start, _goal, options) {
-                searches++;
-                timeouts.push(options.timeout);
-                yield { result: { status: searches === 1 ? 'timeout' : 'success', path: [] } };
-            },
-            thinkTimeout: 5000,
-            setMovements() {},
-            goto() { gotoThink = bot.pathfinder.thinkTimeout; return Promise.resolve(); },
-        },
-    };
-    // 25 blocks away: the first budget is 1500 + 25 * 60 = 3000 ms; the retry is 3x that (at least 10 s).
-    assert.equal(await goToGoal(bot, { x: 0, y: 64, z: 25 }), true);
-    assert.equal(searches, 2, 'the timed-out search ran again');
-    assert.deepEqual(timeouts, [3000, 10000]);
-    assert.equal(gotoThink, 10000, 'goto waits with the budget that found the path');
-});

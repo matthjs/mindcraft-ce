@@ -6,7 +6,7 @@ import { assertActionOwner, cancellable, onActionCleanup } from '../../action_co
 import { toolResult } from '../../tool_result.js';
 import { isAir } from '../../../utils/mcdata.js';
 import { blockSnapshot } from './block_state.js';
-import { pathSearchBudget, pathRetryBudget } from '../../library/skills.js';
+import { pathSearchBudget } from '../../library/skills.js';
 
 const number = (name, description, required=false) => new Property(name, description, 'number', required);
 const point = p => ({x:Math.round(p.x*100)/100,y:Math.round(p.y*100)/100,z:Math.round(p.z*100)/100});
@@ -57,7 +57,7 @@ export async function walkOnFoot(bot, goal, timeoutMs) {
         // The walk's own search budget grows with the distance (the fixed 5 s ran out on long walks), but
         // never beyond the walk's timeout.
         const walkTimeout=Number.isFinite(timeoutMs)&&timeoutMs>0?timeoutMs:30000;
-        bot.pathfinder.thinkTimeout=Math.max(previousThink??0, Math.min(pathRetryBudget(pathSearchBudget(bot, goal)), walkTimeout));
+        bot.pathfinder.thinkTimeout=Math.max(previousThink??0, Math.min(pathSearchBudget(bot, goal), walkTimeout));
         bot.pathfinder.setMovements(movements);
         monitor=watchWalkingProgress(bot);
         return await cancellable(bot,()=>Promise.race([bot.pathfinder.goto(goal),monitor.promise]),timeoutMs,cleanup);

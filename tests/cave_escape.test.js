@@ -35,7 +35,11 @@ function caveBot({ special = {} } = {}) {
                 yield { result: { status: goal instanceof pf.goals.GoalBlock ? 'success' : 'noPath', path: [] } };
             },
             thinkTimeout: 5000, setMovements() {}, setGoal() {}, stop() {},
-            goto: async goal => { bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5); },
+            goto: async goal => {
+                // No route to the surface: goto rejects as the pathfinder does when its search finds no way.
+                if (!(goal instanceof pf.goals.GoalBlock)) throw Object.assign(new Error('No path to the goal!'), { name: 'NoPath' });
+                bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+            },
         },
     };
     return { bot, broken };

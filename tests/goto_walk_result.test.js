@@ -23,10 +23,8 @@ async function loadGameData() {
 const noPath = () => Object.assign(new Error('No path to the goal!'), { name: 'NoPath' });
 
 // A bot with a player, a cow and an oak log in sight, none of which it can find a way to: every route
-// search comes back empty and every walk fails with `walkError`. With pathFound the search finds a route,
-// so the walk itself starts (and fails with `walkError`).
-function botWithNoWay(mc, walkError = noPath, { pathFound = false } = {}) {
-    const walked = { goto: 0 };
+// search comes back empty and every walk fails with `walkError`.
+function botWithNoWay(mc, walkError = noPath) {
     const steve = { id: 2, type: 'player', username: 'Steve', name: 'player', position: new Vec3(10, 64, 0) };
     const cow = { id: 3, type: 'animal', name: 'cow', position: new Vec3(0, 64, 10) };
     const log = { name: 'oak_log', type: mc.getBlockId('oak_log'), position: new Vec3(-10, 64, 0) };
@@ -40,12 +38,12 @@ function botWithNoWay(mc, walkError = noPath, { pathFound = false } = {}) {
         blockAt: position => (position.equals(log.position) ? log : null),
         nearestEntity: match => [steve, cow].find(match) ?? null,
         pathfinder: {
-            getPathFromTo: function* () { yield { result: { status: pathFound ? 'success' : 'noPath', path: [] } }; },
+            getPathFromTo: function* () { yield { result: { status: 'noPath', path: [] } }; },
             setMovements() {}, setGoal() {}, stop() {},
-            goto: () => { walked.goto++; return Promise.reject(walkError()); },
+            goto: () => Promise.reject(walkError()),
         },
     };
-    return Object.assign(bot, { walked });
+    return bot;
 }
 
 test('goToPlayer says it could not reach a player it found no way to', async () => {
@@ -85,19 +83,7 @@ test('a stop during the walk to a player still stops goToPlayer', async () => {
     const bot = botWithNoWay(mc, () => {
         controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
         return noPath();
-    }, { pathFound: true });
+    });
     const owner = { id: 1, bot, controller, signal: controller.signal, cleanups: new Set() };
     await assert.rejects(withAction(owner, () => skills.goToPlayer(bot, 'Steve')), /cancelled/i);
-});
-
-test('a search that finds no path never starts a blind walk', async () => {
-    // goto() walks the partial paths a search returns while it is still thinking, so calling it after the
-    // searches found nothing walked the bot at the goal across whatever lay between (it stepped off a ravine
-    // rim and fell 26 blocks). No path: fail, do not move.
-    const mc = await loadGameData();
-    const skills = await import('../src/agent/library/skills.js');
-    const bot = botWithNoWay(mc, noPath, { pathFound: false });
-    assert.equal(await skills.goToPlayer(bot, 'Steve'), false);
-    assert.equal(bot.walked.goto, 0, 'goto must not run when no route was found');
-    assert.match(bot.output, /No path to the goal was found/);
 });
