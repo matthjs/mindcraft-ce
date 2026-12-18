@@ -122,7 +122,9 @@ const settings = {
     // Memory is saved automatically. true restores it on startup; false starts a fresh conversation.
     "load_memory": true, // keep the conversation/memory across bot restarts
     "init_message": "", // sends to all on spawn
-    // Blocks inside these boxes are never broken (dig, collectBlocks and pathfinder digging all refuse). Placing is still allowed.
+    // The base area (config): inside these boxes the bot neither breaks nor places blocks (dig, collectBlocks,
+    // pathfinder digging/placing, placeBlock and _placeBlockWithOptions all refuse; ripe crops away from villagers
+    // are still harvestable). Only an owner can lift it: private message / dashboard "unlock base" (30 min) / "lock base".
     "protected_areas": [{ "name": "base", "x1": -350, "y1": 80, "z1": 295, "x2": -315, "y2": 130, "z2": 345 }],
     // In-game players whose private messages are orders (the owners). Everyone else only gets polite chat.
     "owners": ["Matthijs", "Banzai1943", "John_Cover"],

@@ -1,9 +1,10 @@
 import { Movements } from 'mineflayer-pathfinder';
 import settings from '../agent/settings.js';
 
-// Boxes (settings.protected_areas) whose blocks the bot must never break: no dig call, no collectBlocks
-// target, no pathfinder tunnelling. Placing blocks there is still allowed.
-// An owner can lift the protection for a while ("unlock base") and restore it ("lock base"); see agent.js.
+// The base area (settings.protected_areas): the bot must never change it on its own - no breaking (dig,
+// collectBlocks, pathfinder tunnelling) and no placing (placeBlock, pathfinder towers/bridging) inside it.
+// Ripe crops away from villagers may still be harvested (farm use). An owner can lift the protection for a
+// while ("unlock base") and restore it ("lock base"); see agent.js. The box itself is config, not code.
 let unlockedUntil = 0;
 export function setProtectionUnlocked(ms) { unlockedUntil = ms > 0 ? Date.now() + ms : 0; }
 
@@ -41,6 +42,44 @@ Movements.prototype.safeToBreak = function (block) {
     if (isProtected(block?.position) && !isHarvestable(this.bot, block)) return false;
     return safeToBreak.call(this, block);
 };
+
+// The pathfinder may not build inside the protected base either (1x1 towers of dirt/cobble, bridging blocks
+// to get out). The pathfinder drops any move whose cost reaches 100, so this adds 100; the override is
+// empty while the owner has unlocked the base (isProtected returns null then).
+const exclusionPlace = Movements.prototype.exclusionPlace;
+Movements.prototype.exclusionPlace = function (block) {
+    return exclusionPlace.call(this, block) + (isProtected(block?.position) ? 100 : 0);
+};
+
+// Open doors/gates on every planned move: the pathfinder only adds the click (useOne) for a same-level step
+// (getMoveForward). Coming down stairs to the closed stairwell gate, or stepping up to the base door, it
+// planned the move as though the gate were not there, and the bot walked into the closed door and stopped.
+// For the moves the other generators produce, add the click when the way goes through a closed wooden
+// door or fence gate (the pathfinder's `openable` set).
+const closedGate = cell => cell?.openable && cell.getProperties?.().open === false;
+function addGateClicks(movements, node, dir, neighbors, before) {
+    if (!movements.canOpenDoors) return;
+    const pending = [];
+    const side = dir && movements.getBlock(node, dir.x, 0, dir.z);
+    if (closedGate(side)) pending.push(side.position);
+    for (const move of neighbors.slice(before)) {
+        const cell = movements.getBlock(move, 0, 0, 0);
+        for (const pos of closedGate(cell) ? [...pending, cell.position] : pending) {
+            if (!move.toPlace.some(p => p.useOne && p.x === pos.x && p.y === pos.y && p.z === pos.z))
+                move.toPlace.push({ x: pos.x, y: pos.y, z: pos.z, dx: 0, dy: 0, dz: 0, useOne: true });
+        }
+    }
+}
+for (const name of ['getMoveDropDown', 'getMoveDown', 'getMoveJumpUp', 'getMoveDiagonal']) {
+    const original = Movements.prototype[name];
+    if (typeof original !== 'function') continue;
+    Movements.prototype[name] = function (...args) {
+        const node = args[0], dir = args.length >= 3 ? args[1] : null, list = args[args.length - 1];
+        const before = list.length;
+        original.apply(this, args);
+        addGateClicks(this, node, dir, list, before);
+    };
+}
 
 // Wraps a bot method that mineflayer plugins assign after login, whenever it is (re)assigned.
 function guardMethod(bot, name, check, after = null) {
@@ -106,6 +145,15 @@ export function protectAreas(bot, agentRef = {}) {
         if (area && isHarvestable(bot, block)) return null;
         return area && `Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`;
     });
+    // The base is not changed unless an owner unlocks it ("unlock base"): no block may be placed inside a
+    // protected area (beds, torches, scaffolding, bridging - anything).
+    const placeRefusal = (refBlock, faceVector) => {
+        const dest = refBlock?.position && faceVector ? refBlock.position.plus(faceVector) : null;
+        const area = isProtected(dest);
+        return area && `Refused: placing a block inside the protected ${area.name ?? 'area'} at (${dest.x}, ${dest.y}, ${dest.z}) is not allowed. Only an owner can unlock the base ("unlock base"); ask an owner if you need to build there.`;
+    };
+    guardMethod(bot, 'placeBlock', placeRefusal);
+    guardMethod(bot, '_placeBlockWithOptions', placeRefusal);
     // Beds with villagers nearby are theirs (breeders, trading halls): never sleep in or click them.
     const villagerBed = block => block?.name?.endsWith('_bed') && block.position &&
         Object.values(bot.entities ?? {}).some(e => e.name === 'villager' && e.position && e.position.distanceTo(block.position) <= 8);
