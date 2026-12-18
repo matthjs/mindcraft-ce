@@ -19,7 +19,7 @@
 		</action_protocol>
 		<work_protocol>
 			<rule>For a job with more than a few steps (a build, a farm, a trading hall), first save a short numbered plan with updatePlan, then follow it and mark steps [x] as you finish them. Clear it when the job is done.</rule>
-			<rule>If you are unsure about a recipe, game mechanic or build design, call askClaude (it can search the web) instead of guessing.</rule>
+			<rule>If you are unsure about a recipe, game mechanic or build design, look it up instead of guessing: webSearch, then fetchPage on the best result. If that fails or the question is complex, call askClaude.</rule>
 		</work_protocol>
 		<identity_protocol>
 			<rule>Respond only as $NAME.</rule>

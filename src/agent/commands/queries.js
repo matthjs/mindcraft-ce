@@ -9,6 +9,17 @@ const pad = (str) => {
     return '\n' + str + '\n';
 }
 
+// Plain GET with an honest user agent. Sites that refuse bots are reported as such, not worked around.
+async function webGet(url, headers = {}) {
+    const response = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Mindcraft-bot/1.0)', 'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8', ...headers },
+        redirect: 'follow', signal: AbortSignal.timeout(20000),
+    });
+    if (response.status === 403 || response.status === 429) throw new Error(`HTTP ${response.status} (this site refuses automated clients; try another result)`);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return await response.text();
+}
+
 // queries are commands that just return strings and don't affect anything in the world
 export const queryList = [
     {
@@ -363,6 +374,66 @@ export const queryList = [
                 return pad(answer ? answer.slice(0, 6000) : 'Claude returned no answer.');
             } catch (error) {
                 return pad('askClaude failed: ' + (error.stderr ? String(error.stderr).slice(0, 500) : error.message));
+            }
+        }
+    },
+    {
+        name: '!webSearch',
+        description: 'Search the web. Returns the top results as title, URL and snippet. Use fetchPage on a result URL to read it. Good for Minecraft mechanics, recent version changes, build designs and farm/trading hall layouts.',
+        params: {
+            'query': { type: 'string', description: 'The search query, e.g. "minecraft villager trading hall design 1.21".' }
+        },
+        perform: async function (agent, query) {
+            console.log('[webSearch]', String(query).slice(0, 200));
+            const { hasKey, getKey } = await import('../../utils/keys.js');
+            if (!hasKey('BRAVE_API_KEY')) return pad('webSearch is not set up (no BRAVE_API_KEY in keys.json). Use askClaude instead.');
+            try {
+                const data = JSON.parse(await webGet('https://api.search.brave.com/res/v1/web/search?count=8&q=' + encodeURIComponent(query),
+                    { 'Accept': 'application/json', 'X-Subscription-Token': getKey('BRAVE_API_KEY') }));
+                const strip = t => String(t || '').replace(/<[^>]+>/g, '').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+                const results = (data.web?.results || []).slice(0, 8)
+                    .map((r, n) => `${n + 1}. ${strip(r.title)}\n   ${r.url}\n   ${strip(r.description).slice(0, 300)}`);
+                return pad(results.length ? results.join('\n') : 'No results. Try other words.');
+            } catch (error) {
+                return pad('webSearch failed: ' + error.message);
+            }
+        }
+    },
+    {
+        name: '!fetchPage',
+        description: 'Read a web page as plain text (scripts, menus and footers removed). Long pages come in parts of about 6000 characters; ask for the next part with part=2, 3, ...',
+        params: {
+            'url': { type: 'string', description: 'The full http(s) URL, e.g. from webSearch.' },
+            'part': { type: 'int', description: 'Which part of a long page to read, starting at 1 (default 1).', optional: true }
+        },
+        perform: async function (agent, url, part) {
+            const PART = 6000;
+            part = Math.max(1, Number(part) || 1);
+            console.log('[fetchPage]', String(url).slice(0, 200), 'part', part);
+            if (!/^https?:\/\//i.test(String(url))) return pad('fetchPage needs a full http(s) URL.');
+            try {
+                const body = (await webGet(url)).slice(0, 3_000_000);
+                let text;
+                if (/^\s*</.test(body)) {
+                    const $ = load(body);
+                    $('script, style, noscript, svg, nav, footer, header, aside, form, iframe, table.navbox, .navbox, .mw-editsection, .reference, #toc').remove();
+                    const wiki = $('div.mw-parser-output').toArray().sort((a, b) => $(b).text().length - $(a).text().length)[0];
+                    const main = wiki ? $(wiki)
+                        : $('article').first().length ? $('article').first()
+                        : $('main').first().length ? $('main').first() : $('body');
+                    main.find('br, p, div, li, tr, h1, h2, h3, h4, h5, h6').each((_, el) => { $(el).append('\n'); });
+                    main.find('td, th').each((_, el) => { $(el).append(' | '); });
+                    text = `${$('title').text().trim()}\n\n${main.text()}`;
+                } else {
+                    text = body;
+                }
+                text = text.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+                const parts = Math.max(1, Math.ceil(text.length / PART));
+                if (part > parts) return pad(`The page has only ${parts} part(s).`);
+                const chunk = text.slice((part - 1) * PART, part * PART);
+                return pad(`[part ${part} of ${parts}]\n${chunk}` + (part < parts ? `\n[more: fetchPage with part=${part + 1}]` : ''));
+            } catch (error) {
+                return pad('fetchPage failed: ' + error.message);
             }
         }
     },
