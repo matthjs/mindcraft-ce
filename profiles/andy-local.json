@@ -14,5 +14,6 @@
         }
     },
     "embedding": false,
-    "tool_narration": "none"
+    "tool_narration": "none",
+    "building_tools": true
 }
