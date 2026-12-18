@@ -12,7 +12,7 @@ export class LMStudio {
         });
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='***') {
+    async sendRequest(turns, systemMessage, stop_seq='***', options={}) {
         let messages = [{ role: 'system', content: systemMessage }].concat(strictFormat(turns));
         let model = this.model_name || 'andy-4.1';
         let res = null;
@@ -23,7 +23,8 @@ export class LMStudio {
                 model,
                 messages,
                 stop: stop_seq,
-                ...(this.params || {})
+                ...(this.params || {}),
+                ...(options || {})
             };
             const completion = await this.openai.chat.completions.create(pack);
             if (completion.choices[0].finish_reason === 'length')
@@ -37,7 +38,7 @@ export class LMStudio {
         } catch (err) {
             if ((err.message === 'Context length exceeded' || err.code === 'context_length_exceeded') && turns.length > 1) {
                 console.log('Context length exceeded, trying again with shorter context.');
-                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq);
+                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq, options);
             } else {
                 console.log(err);
                 res = 'My brain disconnected, try again.';

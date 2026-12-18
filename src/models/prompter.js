@@ -535,7 +535,8 @@ export class Prompter {
         await this.checkCooldown();
         let prompt = this.profile.saving_memory;
         prompt = await this.replaceStrings(prompt, null, null, to_summarize);
-        let resp = await this.usage.run('summary', () => this.chat_model.sendRequest([], prompt));
+        // Memory summaries need no deep thought: reasoning_budget_tokens 0 ends thinking immediately.
+        let resp = await this.usage.run('summary', () => this.chat_model.sendRequest([], prompt, '***', { reasoning_budget_tokens: 0 }));
         await this._saveLog(prompt, to_summarize, resp, 'memSaving');
         if (resp?.includes('</think>')) {
             const [_, afterThink] = resp.split('</think>');
