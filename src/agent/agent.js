@@ -181,7 +181,7 @@ export class Agent {
         }
         this._deathResumes.push(now);
         setTimeout(() => {
-            this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
+            this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. Your dropped items lie at last_death_position and vanish 5 minutes after death: if that spot is close, safe (daytime, not in a cave or lava) and reachable, go there quickly first to pick them up (goToRememberedPlace last_death_position). Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
                 .catch(error => console.warn('Resume after death failed:', error.message));
         }, 5000).unref?.();
     }
