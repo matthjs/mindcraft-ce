@@ -240,7 +240,7 @@ export class Agent {
             if (username === this.name || username === this.bot?.username) return; // never answer itself
             if (fromDashboard || (whisper && isOwner(username))) {
                 // A question ("what is your current plan") is answered in text, not pinned as a job to do.
-                if (!whisper || !looksLikeQuestion(message)) this.agentSystem?.ownerOrder?.(message);
+                if (!looksLikeQuestion(message)) this.agentSystem?.ownerOrder?.(message);
                 // Only an owner's own message can lift the base protection (30 min), never the model.
                 if (/\bunlock base\b/i.test(message)) { setProtectionUnlocked(30 * 60 * 1000); console.log('[protect] base UNLOCKED by ' + username + ' for 30 min'); }
                 else if (/\block base\b/i.test(message)) { setProtectionUnlocked(0); console.log('[protect] base locked by ' + username); }
@@ -268,8 +268,9 @@ export class Agent {
                 }
             }
             else if (username === 'ADMIN' && !/^\s*!/.test(message) && !/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(String(message).trim())) {
-                // Dashboard (owner console) orders get the same framing as an owner /msg so the model acts with tools.
-                message = `[Dashboard order from ADMIN (owner console). This is an order: carry it out yourself right now by calling your native tools. Do NOT reply with a plan, text/pseudo-code such as placeBlockAt(...), or a request for confirmation - the order is the confirmation. Keep calling tools until the work is done, then reply briefly.] ${message}`;
+                // Dashboard (owner console) messages are treated the same as an owner /msg (orders and questions
+                // alike); the reply text is shown in the dashboard instead of an in-game /msg.
+                message = `[Dashboard message from ADMIN (owner console) - from your owners. Your reply text is shown in the dashboard. If this asks you something (a question, your status, your plan), answer it briefly in the reply text of your next response right away. If it asks you to do something, carry it out yourself right now with your native tools - no plan text, pseudo-code or confirmation request - and reply briefly when done.] ${message}`;
             }
             try {
                 if (ignore_messages.some((m) => message.startsWith(m))) return;

@@ -47,7 +47,7 @@ export class TaskAgent {
         let recentFailure=null,recentCall=null,stuck=false; // loop detection: repeated failing calls, repeated identical calls
         // Who gets the model's next text reply. With tool_narration 'none' text that comes with a tool call is
         // normally not sent; but an answer to a player must go out, even when the bot keeps working in the same step.
-        let replySource=conversation&&this.source&&!['system',this.agent.name,'ADMIN'].includes(this.source)?this.source:null;
+        let replySource=conversation&&this.source&&!['system',this.agent.name].includes(this.source)?this.source:null;
         let replyNudged=false; // the model was told once to write the reply it left out
         let executed=0;
         const callLimit=settings.agent_max_tool_calls??80;
@@ -77,7 +77,7 @@ export class TaskAgent {
                 // A player is waiting for an answer: ask for the reply with NO tools on the table, so the model has
                 // to write text. With tools offered, Qwen4 often puts the answer in its thinking and returns an
                 // empty message next to the next tool call, so the player got nothing.
-                if(conversation&&replySource&&/^[A-Za-z0-9_]{3,16}$/.test(replySource)&&!['ADMIN','system',this.agent.name].includes(replySource)) {
+                if(conversation&&replySource&&/^[A-Za-z0-9_]{3,16}$/.test(replySource)&&!['system',this.agent.name].includes(replySource)) {
                     const who=replySource;
                     let answer='';
                     narrator.startThinking();
