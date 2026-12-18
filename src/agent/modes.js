@@ -224,7 +224,17 @@ const modes_list = [
             if (bot.isSleeping || Date.now() < this.retry_after || !bot.time) return;
             const t = bot.time.timeOfDay;
             const night = (t >= 12542 && t <= 23459) || bot.thunderState > 0;
-            if (!night) { this.warned_tonight = false; return; }
+            if (!night) {
+                // Morning after a night spent waiting at base: end an open-ended stay and get back to the plan.
+                if (this.warned_tonight && agent.agentSystem) {
+                    this.warned_tonight = false;
+                    (async () => {
+                        if (String(agent.actions.currentActionLabel || '').includes('stay')) await agent.actions.stop();
+                        await agent.agentSystem.handleMessage('system', 'It is morning. Stop waiting and continue the job in <task_plan> (eat first if hungry).', () => false);
+                    })().catch(error => console.warn('Morning wake failed:', error.message));
+                }
+                return;
+            }
             if (world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 8)) return; // self_defense first
             const bed = world.getNearestBlocksWhere(bot, b => b?.name?.endsWith('_bed') &&
                 b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 32, 1)[0];
