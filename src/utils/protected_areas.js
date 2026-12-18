@@ -59,6 +59,13 @@ export function protectAreas(bot) {
         if (area && isHarvestable(bot, block)) return null;
         return area && `Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`;
     });
+    // Beds with villagers nearby are theirs (breeders, trading halls): never sleep in or click them.
+    const villagerBed = block => block?.name?.endsWith('_bed') && block.position &&
+        Object.values(bot.entities ?? {}).some(e => e.name === 'villager' && e.position && e.position.distanceTo(block.position) <= 8);
+    const bedRefusal = block => villagerBed(block) &&
+        `Refused: the ${block.name} at ${block.position} belongs to the villagers (one is nearby). Use your own bed, or wait out the night in the base.`;
+    guardMethod(bot, 'sleep', bedRefusal);
+    guardMethod(bot, 'activateBlock', bedRefusal);
     // Villagers (and their golems) are never hit, whatever the reason.
     guardMethod(bot, 'attack', entity => PROTECTED_MOBS.has(entity?.name) &&
         `Refused: never attack a ${entity.name}. Villagers must not be harmed.`);
