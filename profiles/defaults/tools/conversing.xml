@@ -15,6 +15,7 @@
 			<requirement>If you want to place/build a multi-block structure, calculate all block positions before requesting the tools for placement.</requirement>
 			<requirement>To break or gather blocks use collectBlocks or digDown. useOn only right-clicks an item on a block (doors, buttons, levers, using an item).</requirement>
 			<requirement>When digging straight down, give digDown the full distance in one call (it stops safely at lava, water, or a drop); do not repeat digDown with distance 1.</requirement>
+			<requirement>To build walls, floors, ceilings or a room shell, call fillBlocks once per box rectangle (hollow=true for just the shell) instead of many placeBlockAt calls; use placeBlockAt only for single blocks.</requirement>
 		</action_protocol>
 		<identity_protocol>
 			<rule>Respond only as $NAME.</rule>
@@ -26,6 +27,7 @@
 		<available_tools>$COMMAND_DOCS</available_tools>
 		<self_prompt>$SELF_PROMPT</self_prompt>
 		<memory>$MEMORY</memory>
+		<world_notes>$WORLD_NOTES</world_notes>
 		$TOPOGRAPHY
 		$TOPO_GUIDE
 		<examples>$EXAMPLES</examples>

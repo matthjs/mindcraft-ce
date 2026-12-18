@@ -2579,3 +2579,61 @@ export async function useToolOn(bot, toolName, targetName) {
     log(bot, `Used ${toolName} on ${block.name}.`);
     return true;
  }
+
+export async function fillBox(bot, blockType, x1, y1, z1, x2, y2, z2, { hollow = false, maxBlocks = 128 } = {}) {
+    assertActionOwner(bot);
+    /**
+     * Fill a rectangular box between two corners with one block type in a single action: floors, walls,
+     * ceilings and room shells. Only empty spots (air, water, plants) are filled; blocks already of the
+     * type are skipped, other blocks are left alone. Blocks are placed bottom-up, nearest first.
+     * @returns {Promise<boolean>} true when the work it planned was done (false if nothing could be placed).
+     */
+    blockType = mc.normalizeMinecraftName(blockType);
+    const minX = Math.floor(Math.min(x1, x2)), maxX = Math.floor(Math.max(x1, x2));
+    const minY = Math.floor(Math.min(y1, y2)), maxY = Math.floor(Math.max(y1, y2));
+    const minZ = Math.floor(Math.min(z1, z2)), maxZ = Math.floor(Math.max(z1, z2));
+    const empty = ['air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass', 'tall_grass', 'snow', 'dead_bush', 'fern'];
+    const itemName = mc.placingItemName(blockType);
+
+    let present = 0, occupied = 0;
+    const todo = [];
+    for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+            for (let z = minZ; z <= maxZ; z++) {
+                if (hollow && x !== minX && x !== maxX && y !== minY && y !== maxY && z !== minZ && z !== maxZ) continue;
+                const block = bot.blockAt(new Vec3(x, y, z));
+                if (!block) continue;
+                if (block.name === blockType) { present++; continue; }
+                if (!empty.includes(block.name)) { occupied++; continue; }
+                todo.push(new Vec3(x, y, z));
+            }
+        }
+    }
+    if (!todo.length) {
+        log(bot, `fillBlocks ${blockType}: nothing to place (${present} already there, ${occupied} other blocks left alone).`);
+        return true;
+    }
+    const available = bot.inventory.items().filter(i => i.name === itemName).reduce((n, i) => n + i.count, 0);
+    if (available <= 0) {
+        log(bot, `Don't have any ${itemName} to place.`);
+        return false;
+    }
+    const planned = todo.length;
+    const work = todo.slice(0, Math.min(maxBlocks, available));
+    const pos = bot.entity.position;
+    work.sort((a, b) => a.y - b.y || a.distanceTo(pos) - b.distanceTo(pos));
+    let placed = 0;
+    bot.output = '';
+    for (const p of work) {
+        assertActionOwner(bot);
+        try {
+            if (await placeBlock(bot, blockType, p.x, p.y, p.z, 'bottom')) placed++;
+        } catch (error) {
+            assertActionOwner(bot);
+        }
+        bot.output = '';
+    }
+    const left = planned - placed;
+    log(bot, `fillBlocks ${blockType}: placed ${placed} of ${planned} empty spots (${present} already there, ${occupied} other blocks left alone)` + (left ? `; ${left} not placed - call fillBlocks again to continue.` : '.'));
+    return left === 0 || placed > 0;
+}
