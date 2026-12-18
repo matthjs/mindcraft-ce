@@ -33,6 +33,22 @@ export function skinCommand(profile) {
     return profile?.skin ? `/skin set URL ${profile.skin.model} ${profile.skin.path}` : null;
 }
 
+// The name a chat line shows may be a nickname (the player list's display name, e.g. "#Matthijs" for an account
+// called Banzai1943). A /msg to the shown name goes nowhere, orders must come from the account: resolve it.
+export function resolveAccount(name, bot) {
+    const players = bot?.players ?? {};
+    if (players[name]) return name;
+    const plain = s => String(s ?? '').replace(/§./g, '').trim();
+    const norm = s => plain(s).replace(/^[^A-Za-z0-9_]+/, '').toLowerCase();
+    const want = norm(name);
+    if (!want) return name;
+    const entries = Object.entries(players);
+    const exact = entries.find(([, p]) => norm(p?.displayName?.toString?.() ?? '') === want);
+    if (exact) return exact[0];
+    const near = entries.filter(([, p]) => norm(p?.displayName?.toString?.() ?? '').endsWith(want));
+    return near.length === 1 ? near[0][0] : name;
+}
+
 // In-game players whose private messages are orders (settings.owners).
 const ownerNames = () => settings.owners ?? ['Banzai1943', 'John_Cover'];
 export const isOwner = username => ownerNames().includes(username);
@@ -210,6 +226,9 @@ export class Agent {
         
         const respondFunc = async (username, message, { fromDashboard = false, whisper = false } = {}) => {
             if (message === "") return;
+            // Chat may show a nickname ("#Matthijs") instead of the account name the server knows (Banzai1943):
+            // resolve it, so ownership works and the reply /msg reaches the real account.
+            if (!fromDashboard) username = resolveAccount(username, this.bot);
             trace('message', { from: username, whisper, fromDashboard, text: String(message).slice(0, 1000) });
             if (username === this.name || username === this.bot?.username) return; // never answer itself
             if (fromDashboard || (whisper && isOwner(username))) {
