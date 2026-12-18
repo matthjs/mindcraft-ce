@@ -1,3 +1,4 @@
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 // Separate from sendRequest: develop's text, vision and embedding contracts stay intact.
 import { randomUUID } from 'node:crypto';
 import { markForCache } from './prompt_cache.js';
@@ -200,6 +201,21 @@ export async function sendToolRequest(provider, turns, systemMessage, tools = []
     if (choice.finish_reason === 'length') throw new Error('Tool response was truncated; increase the output token limit');
     if (choice.message.refusal) throw new Error(`Provider declined completion: ${choice.message.refusal}`);
     const normalized = normalizeToolResponse(choice.message.content, choice.message.tool_calls);
+    logReasoning(choice.message, normalized);
     if (nativeVision && choice.message.reasoning_content != null) for (const call of normalized[1]) call.reasoning_content = choice.message.reasoning_content;
     return normalized;
+}
+
+// Debug trace of the model's thinking next to what it did: bots/Herobrine/reasoning.log
+// (gitignored), trimmed to the last ~2 MB. Read it to check why the bot acts the way it does.
+function logReasoning(message, [text, calls]) {
+    try {
+        const reasoning = String(message.reasoning_content || '').trim();
+        if (!reasoning && !calls?.length && !text) return;
+        const path = './bots/Herobrine/reasoning.log';
+        mkdirSync('./bots/Herobrine', { recursive: true });
+        const entry = `\n===== ${new Date().toISOString()}\n--- thinking:\n${reasoning || '(none)'}\n--- reply: ${String(text || '').slice(0, 500)}\n--- calls: ${(calls || []).map(c => `${c.name} ${JSON.stringify(c.arguments)}`).join(' | ').slice(0, 1500)}\n`;
+        appendFileSync(path, entry);
+        if (statSync(path).size > 4_000_000) writeFileSync(path, readFileSync(path, 'utf8').slice(-2_000_000));
+    } catch {}
 }

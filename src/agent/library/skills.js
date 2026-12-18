@@ -1020,6 +1020,20 @@ export async function equip(bot, itemName) {
     return true;
 }
 
+// Worn armor and the off-hand item are not in the normal inventory. Giving or dropping one of them means
+// taking it off first.
+const WORN_SLOTS = { 5: 'head', 6: 'torso', 7: 'legs', 8: 'feet', 45: 'off-hand' };
+async function takeOffIfWorn(bot, itemName) {
+    for (const [slot, destination] of Object.entries(WORN_SLOTS)) {
+        if (bot.inventory.slots[slot]?.name === itemName) {
+            await bot.unequip(destination);
+            log(bot, `Took off ${itemName} (${destination}).`);
+            return true;
+        }
+    }
+    return false;
+}
+
 export async function discard(bot, itemName, num=-1) {
     assertActionOwner(bot);
     /**
@@ -1032,6 +1046,7 @@ export async function discard(bot, itemName, num=-1) {
      * await skills.discard(bot, "oak_log");
      **/
     let discarded = 0;
+    if (!bot.inventory.findInventoryItem(itemName)) await takeOffIfWorn(bot, itemName);
     while (true) {
         let item = bot.inventory.findInventoryItem(itemName);
         if (!item) {
@@ -1259,6 +1274,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
+    if (inventoryCount(bot, itemType) === 0) await takeOffIfWorn(bot, itemType);
     const available = inventoryCount(bot, itemType);
     if (available === 0) {
         log(bot, `You do not have any ${itemType} to give ${username}.`);
