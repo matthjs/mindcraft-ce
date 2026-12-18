@@ -379,7 +379,7 @@ export class AgentSystem {
             try { openPlan=readFileSync(`./bots/${this.agent.name}/plan.md`,'utf8').trim(); } catch {}
             if(last&&(last.role!=='assistant'||openPlan)) {
                 const speaker=String([...turns].reverse().find(t=>t.role==='user')?.content||'').match(/^([A-Za-z0-9_]{3,16}): /)?.[1];
-                if(['Banzai1943','John_Cover'].includes(speaker)) this.agent.last_sender=speaker;
+                if((settings.owners??['Banzai1943','John_Cover']).includes(speaker)) this.agent.last_sender=speaker;
                 setTimeout(()=>{this.handleMessage('system','The bot restarted mid-task and reloaded its memory. Continue the unfinished task from the conversation history without repeating steps that are already done.',()=>false).catch(error=>console.warn('Resume after restart failed:',error.message));},3000).unref?.();
             }
         }
