@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { trace } from '../../utils/trace.js';
 import { executeTool, getToolDefinitions, isToolAction } from '../commands/tool_registry.js';
 import { toolCallMessage, supportsToolImages } from '../../models/_tool_request.js';
@@ -171,7 +172,17 @@ export class TaskAgent {
                 }
                 await this.agent.history?.save();
                 if(handoff) return {...handoff,steps:step,usedTool};
-                if(stuck) return {chat_response:"I'm stuck - the same step keeps failing. Please tell me what to do differently.",steps:step,work_done:false,blocked:true,usedTool};
+                if(stuck) {
+                    // With an open plan, being stuck on one step is not a reason to bother the owner: note it and let
+                    // the plan continuation pick another open step (or a different approach).
+                    let planOpen=false;
+                    try { planOpen=/\[ \]|^\s*\d+\.(?!\s*\[x\])/im.test(readFileSync(`./bots/${this.agent.name}/plan.md`,'utf8')); } catch {}
+                    if(planOpen) {
+                        await this.agent.history?.add('system','You got stuck repeating a failing action. Do NOT repeat it: work on another open step of <task_plan> now, or reach this one a different way (other tool, other place, other material), and update the plan.');
+                        return {chat_response:'',steps:step,work_done:false,usedTool};
+                    }
+                    return {chat_response:"I'm stuck - the same step keeps failing. Please tell me what to do differently.",steps:step,work_done:false,blocked:true,usedTool};
+                }
                 if(executed>=callLimit) return {chat_response:"I'm having trouble finishing this. Could you give me a smaller next step?",steps:step,work_done:false,usedTool};
                 if(!calls.length) {
                     if(conversation) return {chat_response:visible,steps:step,work_done:true,usedTool};

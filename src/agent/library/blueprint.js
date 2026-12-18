@@ -189,3 +189,68 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
     log(bot, msg);
     return s.done === s.total || placed + cleared > 0;
 }
+
+// ---- Templates: the model picks what and where, the code lays out a correct, good-looking structure. ----
+
+const DEFAULT_BRIDGE = { deck: 'spruce_planks', edge: 'stripped_spruce_log', pillar: 'cobblestone', railing: 'spruce_fence',
+    post: 'spruce_log', light: 'torch', stairs: 'spruce_stairs', slab: 'spruce_slab', tower: 'cobblestone', towerTrim: 'cobblestone_wall' };
+
+// A straight bridge between two deck end points (same y, along x or z): deck with trim edges, pillars to the
+// ground with stair brackets, fence railings with posts and lights, and a gateway tower pair at each end.
+export function bridgeParts(from, to, { width = 5, spacing = 5, palette = {} } = {}) {
+    const P = { ...DEFAULT_BRIDGE, ...palette };
+    const [x1, y, z1] = from.map(Math.floor), [x2, , z2] = to.map(Math.floor);
+    const alongX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+    if (alongX ? z1 !== z2 : x1 !== x2) throw new Error('The bridge must be straight: give two end points with the same z (east-west) or the same x (north-south).');
+    width = Math.max(3, Math.min(9, Math.floor(width) | 1));
+    const h = (width - 1) / 2;
+    const [a0, a1] = alongX ? [Math.min(x1, x2), Math.max(x1, x2)] : [Math.min(z1, z2), Math.max(z1, z2)];
+    const c0 = alongX ? z1 : x1;
+    if (a1 - a0 < 4) throw new Error('Bridge too short (needs at least 5 blocks between the end points).');
+    // Map (along, up, cross) to world coordinates.
+    const at = (a, yy, c) => alongX ? [a, yy, c] : [c, yy, a];
+    const box = (aA, yA, cA, aB, yB, cB, block, extra = {}) => ({ box: [...at(aA, yA, cA), ...at(aB, yB, cB)], block, ...extra });
+    const face = (dirAlong) => alongX ? (dirAlong > 0 ? 'east' : 'west') : (dirAlong > 0 ? 'south' : 'north');
+    const parts = [];
+    // Clear the walkway (old shelters, snow, leaves) and lay the deck, swapping old deck blocks.
+    parts.push(box(a0, y + 1, c0 - h, a1, y + 4, c0 + h, 'air'));
+    parts.push(box(a0, y, c0 - h, a1, y, c0 + h, P.deck, { replace: true }));
+    parts.push(box(a0, y, c0 - h, a1, y, c0 - h, P.edge, { replace: true }));
+    parts.push(box(a0, y, c0 + h, a1, y, c0 + h, P.edge, { replace: true }));
+    // Railings along both edges.
+    parts.push(box(a0, y + 1, c0 - h, a1, y + 1, c0 - h, P.railing));
+    parts.push(box(a0, y + 1, c0 + h, a1, y + 1, c0 + h, P.railing));
+    // Pillars, stair brackets under the edges, posts with lights.
+    for (let a = a0 + spacing; a <= a1 - 2; a += spacing) {
+        for (const c of [c0 - h, c0 + h]) {
+            parts.push({ pillar: at(a, y - 1, c), block: P.pillar });
+            parts.push(box(a - 1, y - 1, c, a - 1, y - 1, c, `${P.stairs}[half=top,facing=${face(1)}]`));
+            parts.push(box(a + 1, y - 1, c, a + 1, y - 1, c, `${P.stairs}[half=top,facing=${face(-1)}]`));
+            parts.push(box(a, y + 1, c, a, y + 1, c, P.post));
+            parts.push(box(a, y + 2, c, a, y + 2, c, P.light));
+        }
+    }
+    // Gateway at each end: two towers on the edges, a beam over the walkway, slab cap and lights.
+    for (const a of [a0, a1]) {
+        for (const c of [c0 - h, c0 + h]) {
+            parts.push({ pillar: at(a, y - 1, c), block: P.tower });
+            parts.push(box(a, y + 1, c, a, y + 4, c, P.tower, { replace: true }));
+            parts.push(box(a, y + 5, c, a, y + 5, c, P.towerTrim));
+            parts.push(box(a, y + 6, c, a, y + 6, c, P.light));
+        }
+        parts.push(box(a, y + 4, c0 - h + 1, a, y + 4, c0 + h - 1, P.post));
+        parts.push(box(a, y + 5, c0 - h + 1, a, y + 5, c0 + h - 1, P.slab));
+    }
+    return parts;
+}
+
+export function designStructure(bot, agentName, type, name, params = {}) {
+    if (type !== 'bridge') throw new Error(`Unknown structure type "${type}". Available: bridge. For anything else design the parts yourself with saveBlueprint.`);
+    const parts = bridgeParts(params.from, params.to, params);
+    return saveBlueprint(bot, agentName, name, parts, `bridge ${JSON.stringify(params.from)} -> ${JSON.stringify(params.to)}`);
+}
+
+export function blueprintNeeds(bot, agentName, name) {
+    const s = summary(bot, expand(loadBlueprint(agentName, name).parts));
+    return s.need; // everything still to place; gatherMaterials subtracts the inventory itself
+}

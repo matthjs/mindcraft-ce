@@ -1,0 +1,98 @@
+import * as mc from '../../utils/mcdata.js';
+import * as world from './world.js';
+import { assertActionOwner } from '../action_context.js';
+import { log, collectBlock, craftRecipe, smeltItem } from './skills.js';
+
+// Deterministic material logistics: from "I need 40 spruce_stairs, 60 spruce_fence, 8 torch" to gathered raw
+// blocks, smelted and crafted items, so the model does not have to plan every log, plank and stick itself.
+
+// Raw items the bot gets by smelting, and what goes into the furnace.
+const SMELT = { stone: 'cobblestone', smooth_stone: 'stone', glass: 'sand', iron_ingot: 'raw_iron', gold_ingot: 'raw_gold', copper_ingot: 'raw_copper', charcoal: 'spruce_log', terracotta: 'clay_ball' };
+// Raw items the bot gets by breaking a block of another name.
+const MINE = { cobblestone: 'stone', coal: 'coal_ore', raw_iron: 'iron_ore', raw_copper: 'copper_ore', raw_gold: 'gold_ore', clay_ball: 'clay', flint: 'gravel' };
+const NEVER_CRAFT = new Set(['coal', 'iron_ingot', 'gold_ingot', 'copper_ingot', 'diamond', 'emerald', 'redstone', 'lapis_lazuli', 'wheat', 'raw_iron', 'raw_gold', 'raw_copper']);
+
+const woodOf = name => name.match(/^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_/)?.[1];
+
+// Pick the recipe that fits best: ingredients we already hold, then the same wood as the target or our logs.
+function chooseRecipe(item, inventory) {
+    const recipes = mc.getItemCraftingRecipes(item);
+    if (!recipes?.length) return null;
+    const wood = woodOf(item) || Object.keys(inventory).map(woodOf).find(Boolean);
+    const score = ([ingredients]) => Object.entries(ingredients).reduce((s, [name, n]) =>
+        s + Math.min(inventory[name] || 0, n) * 10 + (wood && woodOf(name) === wood ? 100 : 0) - (woodOf(name) && woodOf(name) !== wood ? 50 : 0), 0);
+    return [...recipes].sort((a, b) => score(b) - score(a))[0];
+}
+
+// needs {item: count} -> {raw: {item: n}, smelt: [{item, input, n}], crafts: [{item, batches}]} in execution order.
+export function resolveNeeds(needs, inventory) {
+    const inv = { ...inventory };
+    const raw = {}, crafts = [], smelt = [];
+    const take = (item, n) => { const have = Math.min(inv[item] || 0, n); inv[item] = (inv[item] || 0) - have; return n - have; };
+    const need = (item, n, depth = 0) => {
+        const missing = take(item, n);
+        if (missing <= 0) return;
+        if (depth > 8) { raw[item] = (raw[item] || 0) + missing; return; }
+        if (SMELT[item]) {
+            const input = item === 'charcoal' ? (Object.keys(inv).find(k => k.endsWith('_log') && inv[k] > 0) || 'spruce_log') : SMELT[item];
+            need(input, missing, depth + 1);
+            smelt.push({ item, input, n: missing });
+            return;
+        }
+        const recipe = !NEVER_CRAFT.has(item) && chooseRecipe(item, inv);
+        if (!recipe) { raw[item] = (raw[item] || 0) + missing; return; }
+        const [ingredients, { craftedCount }] = recipe;
+        const batches = Math.ceil(missing / craftedCount);
+        for (const [name, count] of Object.entries(ingredients)) need(name, count * batches, depth + 1);
+        inv[item] = (inv[item] || 0) + batches * craftedCount - missing;
+        crafts.push({ item, batches });
+    };
+    for (const [item, n] of Object.entries(needs)) if (n > 0) need(item, n);
+    return { raw, smelt, crafts };
+}
+
+const counts = bot => world.getInventoryCounts(bot);
+const nightSoon = bot => { const t = bot.time?.timeOfDay ?? 0; return t >= 11500 && t <= 23000; };
+
+export async function gatherMaterials(bot, needs) {
+    assertActionOwner(bot);
+    const plan = resolveNeeds(needs, counts(bot));
+    const report = [];
+    const unknown = [];
+    // 1. Raw blocks from the world.
+    for (const [item, n] of Object.entries(plan.raw)) {
+        const block = MINE[item] || (item.endsWith('_log') || ['sand', 'dirt', 'gravel', 'clay', 'snow_block'].includes(item) || mc.getBlockId(item) ? item : null);
+        if (!block || ['lantern', 'iron_nugget'].includes(item)) { unknown.push(`${n} ${item}`); continue; }
+        if (nightSoon(bot)) { report.push('stopped gathering: night is coming - go back to base, continue at morning'); break; }
+        const before = counts(bot)[item] || 0;
+        const want = Math.ceil(n * 1.1);
+        try { await collectBlock(bot, block, want); } catch (error) { assertActionOwner(bot); }
+        const got = (counts(bot)[item] || 0) - before;
+        report.push(`gathered ${got}/${want} ${item}`);
+        bot.output = '';
+    }
+    // 2. Smelting.
+    for (const { item, input, n } of plan.smelt) {
+        const have = counts(bot)[input] || 0;
+        if (have <= 0) continue;
+        try { await smeltItem(bot, input, Math.min(n, have)); } catch (error) { assertActionOwner(bot); }
+        report.push(`smelted ${input} -> ${item}`);
+        bot.output = '';
+    }
+    // 3. Crafting, ingredients first. Re-resolve so what was actually gathered decides the batches.
+    const again = resolveNeeds(needs, counts(bot));
+    for (const { item, batches } of again.crafts) {
+        try {
+            if (await craftRecipe(bot, item, batches)) report.push(`crafted ${item} x${batches}`);
+            else report.push(`could not craft ${item}`);
+        } catch (error) { assertActionOwner(bot); report.push(`could not craft ${item}: ${error.message}`); }
+        bot.output = '';
+    }
+    const inv = counts(bot);
+    const still = Object.entries(needs).map(([item, n]) => [item, n - (inv[item] || 0)]).filter(([, n]) => n > 0);
+    let msg = `gatherMaterials: ${report.join('; ') || 'nothing to do'}.`;
+    if (unknown.length) msg += ` Cannot gather automatically: ${unknown.join(', ')} (get these yourself, e.g. iron for lanterns, or use torches instead).`;
+    msg += still.length ? ` Still missing: ${still.map(([i, n]) => `${n} ${i}`).join(', ')}.` : ' All materials ready.';
+    log(bot, msg);
+    return still.length === 0;
+}

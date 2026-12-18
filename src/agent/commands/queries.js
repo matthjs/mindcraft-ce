@@ -48,13 +48,12 @@ export const queryList = [
             // light properties are bugged, they are not accurate
 
 
-            if (bot.time.timeOfDay < 6000) {
-                res += '\n- Time: Morning';
-            } else if (bot.time.timeOfDay < 12000) {
-                res += '\n- Time: Afternoon';
-            } else {
-                res += '\n- Time: Night';
-            }
+            // Real minutes matter for planning trips: a day is 20 min, dark from 12542 to 23459 ticks (20 ticks/s).
+            const t = bot.time.timeOfDay;
+            const dark = t >= 12542 && t < 23459;
+            const mins = ticks => Math.max(0, Math.round(ticks / 1200));
+            res += dark ? `\n- Time: Night (about ${mins(23459 - t)} min until sunrise)`
+                : `\n- Time: ${t < 6000 || t >= 23459 ? 'Morning' : 'Afternoon'} (about ${mins((12542 - t + 24000) % 24000)} min of daylight left)`;
 
             // get the bot's current action
             let action = agent.actions.currentActionLabel;

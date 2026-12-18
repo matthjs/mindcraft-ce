@@ -61,7 +61,8 @@ export class ToolNarrator {
             const attempts=(this.failures.get(key)||0)+1;this.failures.set(key,attempts);
             const important=result.status==='blocked'||attempts>=2;
             const last=this.reportedProblems.get(key);
-            if((important||(this.mode==='periodic'&&this.due()))&&(last===undefined||this.now()-last>=60000)) {
+            // tool_narration 'none': the bot works quietly; the model reports real blockers itself at the end of a turn.
+            if(this.mode!=='none'&&(important||(this.mode==='periodic'&&this.due()))&&(last===undefined||this.now()-last>=60000)) {
                 await this.send(problemMessage(result,call));this.reportedProblems.set(key,this.now());
             }
             this.pendingText='';

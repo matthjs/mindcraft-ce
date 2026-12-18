@@ -1,6 +1,7 @@
 import BaseTool from "../base_tool.js";
 import CommandProperty from "../property.js";
-import { saveBlueprint, buildBlueprint } from "../../library/blueprint.js";
+import { saveBlueprint, buildBlueprint, designStructure, blueprintNeeds } from "../../library/blueprint.js";
+import { gatherMaterials } from "../../library/materials.js";
 
 const partsProp = new CommandProperty("parts",
     'The structure as a list of parts (absolute coordinates, inclusive). Forms: {"box":[x1,y1,z1,x2,y2,z2],"block":"stone_bricks","hollow":false,"replace":false}; ' +
@@ -48,5 +49,55 @@ export class BuildBlueprintTool extends BaseTool {
         const n = Math.max(0, Math.min(400, Number.isFinite(Number(maxBlocks)) ? Math.floor(Number(maxBlocks)) : 150));
         return await agent.actions.runAction('action:buildBlueprint',
             async () => { await buildBlueprint(agent.bot, agent.name, name, n); }, { timeout: 20 });
+    }
+}
+
+const palette = new CommandProperty("palette",
+    'Optional block choices: {"deck":"spruce_planks","edge":"stripped_spruce_log","pillar":"cobblestone","railing":"spruce_fence","post":"spruce_log","light":"torch","stairs":"spruce_stairs","slab":"spruce_slab","tower":"cobblestone","towerTrim":"cobblestone_wall"}. Use "lantern" for light if you have iron.',
+    "object", false);
+palette.schema = { additionalProperties: { type: 'string' } };
+const point = what => { const p = new CommandProperty(what, `${what === 'from' ? 'First' : 'Second'} deck end point [x,y,z] on solid ground (same y for both).`, "array", true); p.schema = { items: { type: 'integer' } }; return p; };
+
+export class DesignStructureTool extends BaseTool {
+    constructor() {
+        super(
+            "designStructure",
+            "Generate a complete, good-looking blueprint from a template and save it, instead of placing parts yourself. type 'bridge': give the two deck end points where the bridge meets solid ground on each bank (straight line, same y): it lays a deck with trim edges, clears the walkway, swaps old deck blocks, adds pillars to the ground with stair brackets, fence railings with posts and lights, and a gateway tower pair at each end. Then use gatherMaterials and buildBlueprint.",
+            [
+                new CommandProperty("type", "Structure type: bridge.", "string", true),
+                new CommandProperty("name", "Blueprint name to save it as.", "string", true),
+                point('from'), point('to'),
+                new CommandProperty("width", "Deck width, odd, 3-9 (default 5).", "integer", false),
+                new CommandProperty("spacing", "Blocks between pillars (default 5).", "integer", false),
+                palette
+            ],
+            false
+        );
+    }
+
+    async execute(agent, type, name, from, to, width = 5, spacing = 5, pal = {}) {
+        try {
+            return designStructure(agent.bot, agent.name, type, name, { from, to, width, spacing, palette: pal || {} });
+        } catch (error) {
+            return `designStructure failed: ${error.message}`;
+        }
+    }
+}
+
+export class GatherMaterialsTool extends BaseTool {
+    constructor() {
+        super(
+            "gatherMaterials",
+            "Get everything a blueprint still needs, automatically: works out the raw materials (logs, stone, coal...), gathers them, smelts and crafts the parts (planks, stairs, slabs, fences, torches...). Stops when night is coming. Reports what it could not get. Call it, then buildBlueprint.",
+            [new CommandProperty("blueprint", "The blueprint name.", "string", true)]
+        );
+    }
+
+    async execute(agent, blueprint) {
+        let needs;
+        try { needs = blueprintNeeds(agent.bot, agent.name, blueprint); }
+        catch (error) { return `gatherMaterials failed: ${error.message}`; }
+        return await agent.actions.runAction('action:gatherMaterials',
+            async () => { await gatherMaterials(agent.bot, needs); }, { timeout: 25 });
     }
 }
