@@ -12,5 +12,6 @@
             "min_p": 0
         }
     },
-    "embedding": false
+    "embedding": false,
+    "tool_narration": "none"
 }

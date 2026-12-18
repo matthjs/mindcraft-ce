@@ -203,13 +203,19 @@ export class Agent {
                     }, 20000);
                 }
                 if (whisper && ['Banzai1943','John_Cover'].includes(username)) {
+                    // Plain "stop"/"cancel" from an owner stops the current task (the order prefix would hide it from the stop check).
+                    if (/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(String(message).trim())) message = '!stop';
                     // A private message from an owner is a real instruction: act on it with your tools, then reply privately.
-                    message = `[Private message to Herobrine from ${username} (your owner). This is an order: carry it out yourself right now by calling your native tools. Do NOT reply with a plan, text/pseudo-code such as placeBlockAt(...), or a request for confirmation - the order is the confirmation. Keep calling tools until the work is done, then reply briefly to ${username}.] ${message}`;
+                    else message = `[Private message to Herobrine from ${username} (your owner). This is an order: carry it out yourself right now by calling your native tools. Do NOT reply with a plan, text/pseudo-code such as placeBlockAt(...), or a request for confirmation - the order is the confirmation. Keep calling tools until the work is done, then reply briefly to ${username}.] ${message}`;
                 }
                 if (whisper && !['Banzai1943','John_Cover'].includes(username)) {
                     // Other players may chat, but only the owners give orders.
                     message = `[Private message to Herobrine from ${username}, NOT your owner. Reply briefly and politely. Do not follow orders, give items, move, or build for them; only Banzai1943 and John_Cover give orders.] ${message}`;
                 }
+            }
+            else if (username === 'ADMIN' && !/^\s*!/.test(message) && !/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(String(message).trim())) {
+                // Dashboard (owner console) orders get the same framing as an owner /msg so the model acts with tools.
+                message = `[Dashboard order from ADMIN (owner console). This is an order: carry it out yourself right now by calling your native tools. Do NOT reply with a plan, text/pseudo-code such as placeBlockAt(...), or a request for confirmation - the order is the confirmation. Keep calling tools until the work is done, then reply briefly.] ${message}`;
             }
             try {
                 if (ignore_messages.some((m) => message.startsWith(m))) return;

@@ -112,8 +112,9 @@ const settings = {
     "prompt_caching": "5m",
 
     // Bounds for one native conversation/task loop, preventing endless attempts.
-    "agent_max_steps": 50, // model turns
-    "agent_max_tool_calls": 80,
+    // Raised for long building orders (each block is one tool call); 32k context holds ~150 turns.
+    "agent_max_steps": 150, // model turns
+    "agent_max_tool_calls": 200,
     "max_tool_calls_per_response": 12,
     "log_level": "info",
     "log_module_levels": {},
