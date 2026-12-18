@@ -74,6 +74,29 @@ export class TaskAgent {
                     }
                 }
                 if(this.cancelJob||shouldInterrupt()) break;
+                // A player is waiting for an answer: ask for the reply with NO tools on the table, so the model has
+                // to write text. With tools offered, Qwen4 often puts the answer in its thinking and returns an
+                // empty message next to the next tool call, so the player got nothing.
+                if(conversation&&replySource&&/^[A-Za-z0-9_]{3,16}$/.test(replySource)&&!['ADMIN','system',this.agent.name].includes(replySource)) {
+                    const who=replySource;
+                    let answer='';
+                    narrator.startThinking();
+                    try { [answer]=await this.agent.prompter.promptTools(history,[]); }
+                    catch(error) { if(this.cancelJob||shouldInterrupt()) break; console.warn('Reply request failed:',error.message); }
+                    narrator.endThinking();
+                    if(this.cancelJob||shouldInterrupt()) break;
+                    const reply=chatText(String(answer??'')).trim();
+                    if(reply&&!/^\s*Tool call\s+[A-Za-z_]\w*\s*:/.test(reply)) {
+                        const previous=narrator.source;
+                        narrator.source=who;
+                        await narrator.assistant(reply,{hasCalls:false});
+                        narrator.source=previous;
+                        await this.agent.history?.add(this.agent.name,reply);
+                        history.push({role:'assistant',content:reply});
+                        replySource=null; replyNudged=false;
+                        continue;
+                    }
+                }
                 const available=getToolDefinitions(this.agent);
                 const definitions=available.filter(t=>!this.allowedTools||this.allowedTools.has(t.function.name)||!isToolAction(this.agent,t.function.name));
                 if(!conversation) definitions.push(...controls);
