@@ -19,4 +19,4 @@ done
 exec 3>&-
 echo "Mindcraft CE dashboard: http://127.0.0.1:8080"
 cd "$MIND" || exit 1
-node main.js --profiles "$MIND/profiles/andy-local.json"
+node main.js --profiles "$MIND/profiles/andy-qwen4.json"

@@ -1,0 +1,19 @@
+{
+    "name": "Herobrine",
+    "model": {
+        "api": "lmstudio",
+        "model": "qwen4",
+        "url": "http://127.0.0.1:1234/v1",
+        "params": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "repeat_penalty": 1.0,
+            "min_p": 0,
+            "max_tokens": 4096
+        }
+    },
+    "embedding": false,
+    "tool_narration": "none",
+    "building_tools": true
+}
