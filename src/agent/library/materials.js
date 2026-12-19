@@ -83,21 +83,21 @@ export async function gatherMaterials(bot, needs) {
             // Bulk terrain comes from the saved collection spots (quarries / sand pits: rememberHere with a note
             // and the blocks actually dug near it) first. A spot that yields nothing of this material is
             // recorded as tried and the old behaviour - collect the nearest anywhere - takes over.
-            const TERRAIN = new Set(['cobblestone', 'stone', 'dirt', 'sand', 'gravel', 'clay', 'granite', 'diorite', 'andesite']);
+            const TERRAIN = new Set(['cobblestone', 'stone', 'dirt', 'sand', 'gravel', 'clay', 'granite', 'diorite', 'andesite', 'deepslate', 'cobbled_deepslate']);
             let siteTried = false;
             const bank = bot._agentRef?.agent?.memory_bank;
             if (bank && TERRAIN.has(item)) {
                 const here = bot.entity.position;
                 const matching = (bank.listPlaces?.() || []).filter(p => {
                     const seen = p.found || {};
-                    return (seen[item] || 0) > 0 || (seen[block] || 0) > 0 || /quarry|mine|dig|pit|sand|gravel|clay|stone/i.test(p.name);
+                    return (seen[item] || 0) > 0 || (seen[block] || 0) > 0 || /collection_spot|quarry|mine|dig|pit|sand|gravel|clay|stone/i.test(p.name);
                 });
-                // A quarry is only worth a detour when it is close by: a site far away is no reason to march there
-                // for stone - the nearest blocks (normal gathering) win instead.
-                const QUARRY_RANGE = 48;
-                const sites = matching.filter(p => Math.hypot(p.pos[0] - here.x, p.pos[2] - here.z) <= QUARRY_RANGE);
+                // A collection spot is only worth a detour when it is close by: a spot far away is no reason to march
+                // there for stone - the nearest blocks (normal gathering) win instead.
+                const SPOT_RANGE = 48;
+                const sites = matching.filter(p => Math.hypot(p.pos[0] - here.x, p.pos[2] - here.z) <= SPOT_RANGE);
                 for (const far of matching.filter(p => !sites.includes(p)))
-                    report.push(`${far.name} is ${Math.round(Math.hypot(far.pos[0] - here.x, far.pos[2] - here.z))} blocks away - too far for a stone run, gathering nearby instead`);
+                    report.push(`collection spot ${far.name} is ${Math.round(Math.hypot(far.pos[0] - here.x, far.pos[2] - here.z))} blocks away - too far for a stone run, gathering nearby instead`);
                 for (const site of sites) {
                     if (nightSoon(bot)) break;
                     const [sx, sy, sz] = site.pos;
