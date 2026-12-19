@@ -79,7 +79,8 @@ export function getFullState(agent) {
             position,
             dimension: bot.game.dimension,
             gamemode: bot.game.gameMode,
-            health: Math.round(bot.health),
+            health: Math.round((bot.health ?? 0) * 10) / 10, // one decimal: 0.5 HP is alive, never show 0
+            healthMax: 20,
             hunger: Math.round(bot.food),
             biome: getBiomeName(bot),
             weather,
