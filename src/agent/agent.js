@@ -228,11 +228,18 @@ export class Agent {
         const cautions = [];
         if (dropDy > 8) cautions.push(`the spot is ${Math.round(dropDy)} blocks ${dy < p.y ? 'below' : 'above'} you (a cave or cliff, mobs inside) - go in armed and lit, and turn back if it is too dangerous`);
         if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
-        // Died again at (about) the same spot while trying to get the last drop: that spot is lethal - don't
-        // feed it another life. (Skips the 3x death loop seen at 20:50-20:53.)
+        // Death spiral: twice or more in the last 10 minutes means the area is lethal right now (and the bot is
+        // respawning empty each time) - never run back out for drops. Also covers dying again near where the
+        // last recovery was attempted (the drops were 15-20 blocks apart in the 21:12-21:15 loop, so the
+        // exact-position check alone missed it).
+        const now = Date.now();
+        this._deathTimes = (this._deathTimes || []).filter(t => now - t < 10 * 60 * 1000);
+        this._deathTimes.push(now);
+        const spiral = this._deathTimes.length >= 2;
         const prev = this._lastRecoveryAttempt;
-        const sameSpot = prev && Date.now() - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 12 && Math.abs(prev.pos[1] - dy) < 12;
-        if (sameSpot) reasons.push('you already died once going back for that spot - do not run back into it');
+        const sameSpot = prev && now - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 40 && Math.abs(prev.pos[1] - dy) < 16;
+        if (spiral) reasons.push(`you have died ${this._deathTimes.length} times in the last 10 minutes - stop going back for drops: gear up, eat and light the area at the base first`);
+        else if (sameSpot) reasons.push('you already died once going back for that spot - do not run back into it');
         // Night is not a reason to give up: the bot respawns next to its bed, and sleeping skips the night in a
         // few seconds of real time while the 5-minute drop clock only advances in real time.
         const sleepFirst = night ? 'It is night and you respawn right by your bed: sleep first (goToBed) - morning comes in seconds and the drop clock barely moves. ' : '';
