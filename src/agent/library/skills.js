@@ -2696,13 +2696,75 @@ function canDigStaircaseStep(bot, feet, [dx, dz]) {
     return true;
 }
 
-async function digStaircaseUp(bot, maxSteps = 96) {
+// How many air cells are there in a row above the bot's feet (up to 64): a shaft it could pillar up.
+function openAbove(bot, p) {
+    let n = 0;
+    for (let y = p.y; y < p.y + 64; y++) {
+        const b = bot.blockAt(new Vec3(p.x, y, p.z));
+        if (!b || !isAirName(b.name)) break;
+        n++;
+    }
+    return n;
+}
+
+// No pickaxe in the inventory? Make one on the spot before hand-digging stone (7.5 s a block by hand against
+// 0.4 s with a stone pickaxe): planks from a log, sticks, then stone (if there is cobblestone) or wooden.
+async function ensurePickaxe(bot) {
+    if (bot.inventory.items().some(i => i.name.endsWith('_pickaxe'))) return true;
+    const inv = () => world.getInventoryCounts(bot);
+    try {
+        if (!Object.keys(inv()).some(k => k.endsWith('_planks') && inv()[k] > 0)) {
+            const logName = Object.keys(inv()).find(k => /_(log|stem)$/.test(k) && inv()[k] > 0);
+            if (logName) await craftRecipe(bot, logName.replace(/_(log|stem)$/, '_planks'), 1);
+        }
+        if ((inv()['stick'] || 0) < 2) await craftRecipe(bot, 'stick', 2);
+        if ((inv()['cobblestone'] || 0) >= 3 && await craftRecipe(bot, 'stone_pickaxe', 1)) return true;
+        await craftRecipe(bot, 'wooden_pickaxe', 1);
+    } catch {}
+    const ok = bot.inventory.items().some(i => i.name.endsWith('_pickaxe'));
+    if (ok) log(bot, 'Crafted a pickaxe on the spot to dig upward.');
+    return ok;
+}
+
+// If there is a 1x1 shaft of air straight above the bot and it carries blocks, pillar up it with the
+// pathfinder's tower move (jump and place a block under itself) - much faster than stair-case digging from a
+// hole. Returns true when it climbed.
+async function pillarUp(bot, maxUp = 48) {
+    const counts = world.getInventoryCounts(bot);
+    const block = ['cobblestone', 'dirt', 'netherrack', 'stone', 'cobbled_deepslate', 'andesite', 'diorite', 'granite'].find(n => (counts[n] || 0) > 0);
+    if (!block) return false;
+    const p = bot.entity.position.floored();
+    const up = Math.min(maxUp, openAbove(bot, p) - 2); // feet land one below the shaft's topmost air cell (head room)
+    if (up < 2) return false;
+    navigationWork++;
+    try {
+        const moves = new pf.Movements(bot);
+        moves.allow1by1towers = true;
+        moves.allowParkour = false;
+        moves.canDig = false;
+        moves.scafoldingBlocks = [bot.registry.itemsByName[block].id];
+        bot.pathfinder.setMovements(moves);
+        await bot.pathfinder.goto(new pf.goals.GoalBlock(p.x, p.y + up, p.z));
+        const climbed = bot.entity.position.floored().y > p.y + 1;
+        if (climbed) log(bot, `Pillared up ${bot.entity.position.floored().y - p.y} blocks with ${block}.`);
+        return climbed;
+    } catch { return false; }
+    finally { navigationWork--; }
+}
+
+async function digStaircaseUp(bot, maxSteps = 96, maxMs = 150000) {
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    let last = null, dug = 0;
+    let last = null, dug = 0, pickChecked = false;
+    const deadline = Date.now() + maxMs;
     navigationWork++; // digging by hand takes seconds per block; do not let unstuck "move away" mid-step
     try {
         for (let step = 0; step < maxSteps; step++) {
             if (bot.interrupt_code) return false;
+            if (Date.now() > deadline) {
+                const p = bot.entity.position.floored();
+                log(bot, `Stopped digging upward at the time limit: at (${p.x}, ${p.y}, ${p.z}) after digging ${dug} blocks. Call goToSurface again to continue.`);
+                return false;
+            }
             const p = bot.entity.position.floored();
             if (hasOpenSky(bot, p) && canStepOut(bot, p)) {
                 log(bot, `Reached the surface at (${p.x}, ${p.y}, ${p.z}) after digging ${dug} blocks.`);
@@ -2719,6 +2781,11 @@ async function digStaircaseUp(bot, maxSteps = 96) {
             for (const y of [p.y + 1, p.y + 2]) {
                 const cell = bot.blockAt(new Vec3(bx, y, bz));
                 if (!cell || isAirName(cell.name)) continue;
+                // Stone by hand takes 7.5 s: make a pickaxe on the spot first if we have none.
+                if (!pickChecked && escapeDigMs(bot, cell) > 1200 && !bot.inventory.items().some(i => i.name.endsWith('_pickaxe'))) {
+                    pickChecked = true;
+                    await ensurePickaxe(bot);
+                }
                 try {
                     try { await bot.tool?.equipForBlock?.(cell); } catch {}
                     await bot.dig(cell, true);
@@ -2747,6 +2814,10 @@ async function digStaircaseUp(bot, maxSteps = 96) {
                     return false;
                 }
             }
+            if (step % 4 === 3) {
+                const q = bot.entity.position.floored();
+                log(bot, `Digging up: at y=${q.y}, ${dug} blocks dug, ${Math.max(0, Math.round((deadline - Date.now()) / 1000))} s left.`);
+            }
         }
         log(bot, `Still underground after digging ${dug} blocks; stopping.`);
         return false;
@@ -2759,7 +2830,8 @@ export async function goToSurface(bot) {
     assertActionOwner(bot);
     /**
      * Navigate to the surface (highest non-air block at current x,z). Walks there when a way exists; if none
-     * does (trapped in a cave), digs a staircase straight up to the open air.
+     * does (trapped in a cave), pillars up an open shaft when there is one, else digs a staircase up to the
+     * open air (time-limited: call again to continue).
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {Promise<boolean>} true if the surface was reached, false otherwise.
      **/
@@ -2773,7 +2845,14 @@ export async function goToSurface(bot) {
             log(bot, `Going to the surface at y=${y+1}.`);
             return true;
         }
-        log(bot, `No walk to the surface at y=${y+1} exists; digging a staircase up instead.`);
+        log(bot, `No walk to the surface at y=${y+1} exists.`);
+        // 1) A shaft of air straight above the bot: pillar up it (jump-place) - fast, no digging.
+        if (await pillarUp(bot)) {
+            const p = bot.entity.position.floored();
+            if (hasOpenSky(bot, p) && canStepOut(bot, p)) { log(bot, `Reached the surface at (${p.x}, ${p.y}, ${p.z}) by pillaring up.`); return true; }
+            log(bot, `Pillared up to (${p.x}, ${p.y}, ${p.z}); digging the rest of the way.`);
+        }
+        // 2) Otherwise dig a staircase up, within a time budget.
         return await digStaircaseUp(bot);
     }
     log(bot, 'Could not find the surface above here.');
