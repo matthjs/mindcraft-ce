@@ -69,7 +69,8 @@ export class AgentSystem {
                 // (gathering materials can take many minutes): cut the running action short so the next step
                 // reads the message and replies. Public chat is separate (agent.publicChatReply) and never here.
                 // Sleeping is left alone.
-                if(/^\[Private message to /.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing)
+                // An owner's private message or a dashboard message cuts the running action short so the bot can answer (not other players' whispers, and not while sleeping).
+                if(/^\[(?:Private message to [^\]]*\(your owner\)|Dashboard message from ADMIN )/.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing)
                     Promise.resolve(this.agent.actions.stop()).catch(()=>{});
                 return Promise.resolve(this.agent.history?.add(source,message)).then(()=>true);
             }

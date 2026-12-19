@@ -83,7 +83,7 @@ export class TaskAgent {
                     narrator.startThinking();
                     // No tools are offered in this request, and the prompt says to use native tools: say plainly that
                     // this step is only the answer, so the model does not write tool-call markup into the reply.
-                    history.push({role:'system',content:`${who} is waiting for your reply. Write only the reply text now - do not call or write any tool (none are offered in this step); your work goes on in the next step.`});
+                    history.push({role:'system',content:`${who} is waiting for your reply. Write only the reply text now - do not call or write any tool (none are offered in this step); your work goes on in the next step. If an action was cut short to read this message, resume it right after the reply: call the same tool again with the same arguments (digTunnel and buildBlueprint continue where they stopped).`});
                     try { [answer]=await this.agent.prompter.promptTools(history,[]); }
                     catch(error) { if(this.cancelJob||shouldInterrupt()) break; console.warn('Reply request failed:',error.message); }
                     finally { history.pop(); }
