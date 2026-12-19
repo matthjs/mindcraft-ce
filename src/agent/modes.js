@@ -229,6 +229,20 @@ const modes_list = [
             // night here but sleep refused it ("it's not night and it's not a thunderstorm").
             const night = (t >= 12541 && t <= 23458) || (bot.isRaining && bot.thunderState > 0);
             if (!night) {
+                const homeBase = (settings.protected_areas || [])[0];
+                const hp = bot.entity.position;
+                const homeDist = homeBase ? Math.hypot(hp.x - (homeBase.x1 + homeBase.x2) / 2, hp.z - (homeBase.z1 + homeBase.z2) / 2) : 0;
+                // Long way home: if the walk back needs more than the daylight left, send the bot home early
+                // (walking pace ~3.5 blocks/s over terrain plus 30 s to store loot and get inside).
+                if (t < 1000) this.warned_early_dusk = false;
+                else if (!this.warned_early_dusk && homeDist > 60 && agent.agentSystem) {
+                    const secLeft = (12541 - t) / 20;
+                    if (secLeft < homeDist / 3.5 + 30) {
+                        this.warned_early_dusk = true;
+                        agent.agentSystem.handleMessage('system', `You are about ${Math.round(homeDist)} blocks from the base and only about ${Math.round(secLeft)} seconds of daylight are left - not enough to walk back. Start heading home now; if you cannot reach the base before dark, stop at a safe spot and shelter. Continue the plan at morning.`, () => false)
+                            .catch(error => console.warn('Early dusk warning failed:', error.message));
+                    }
+                }
                 // Dusk: start home while it is still light, if the bot is away from the base.
                 if (t < 11000) this.warned_dusk = false;
                 else if (!this.warned_dusk && agent.agentSystem) {

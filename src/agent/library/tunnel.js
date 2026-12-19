@@ -1,0 +1,118 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import Vec3 from 'vec3';
+import { assertActionOwner } from '../action_context.js';
+import { log, placeBlock, breakBlockAt } from './skills.js';
+import { isProtected } from '../../utils/protected_areas.js';
+
+// Deterministic tunnel digging: the model gives the two ends (and how wide), the code cuts a straight,
+// lit, walkable corridor along the line and remembers how far it got, so the job can be done in several
+// calls (and days). Floor y values at the two ends may differ: the corridor is a gentle staircase.
+// Safety: never carves into water or lava (stops and reports where), never touches a protected area (the
+// part inside the base zone is left alone, so the tunnel starts at the zone edge).
+
+const countItem = (bot, item) => bot.inventory.items().filter(i => i.name === item).reduce((n, i) => n + i.count, 0);
+const isLiquid = name => /water|lava/.test(name || '');
+const isSolid = b => b && b.boundingBox === 'block';
+
+function lineCells(from, to) {
+    const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const n = Math.max(1, Math.round(Math.hypot(dx, dz)));
+    if (Math.abs(dy) > n) throw new Error(`to is too steep: y changes by ${Math.abs(dy)} over only ${n} blocks of tunnel; pick an end y within 1 per block`);
+    const cells = [];
+    for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        cells.push({ x: Math.round(from[0] + dx * t), y: Math.round(from[1] + dy * t), z: Math.round(from[2] + dz * t) });
+    }
+    // The floor may never jump more than one block per step (keeps every step walkable).
+    for (let i = 1; i < cells.length; i++) cells[i].y = Math.max(cells[i - 1].y - 1, Math.min(cells[i - 1].y + 1, cells[i].y));
+    return cells;
+}
+
+const isInt3 = a => Array.isArray(a) && a.length === 3 && a.every(v => Number.isFinite(Number(v)));
+
+export async function digTunnel(bot, agentName, name, from, to, { width = 3, height = 3, maxSteps = 10 } = {}) {
+    assertActionOwner(bot);
+    if (!isInt3(from) || !isInt3(to)) throw new Error('from and to must be [x, y, z] arrays; y is the floor block you walk on');
+    from = from.map(Math.round); to = to.map(Math.round);
+    width = Math.max(1, Math.min(5, Math.floor(Number(width) || 3)));
+    height = Math.max(2, Math.min(4, Math.floor(Number(height) || 3)));
+    maxSteps = Math.max(1, Math.min(60, Math.floor(Number(maxSteps) || 10)));
+    const dir = `./bots/${agentName}/tunnels`;
+    mkdirSync(dir, { recursive: true });
+    const path = `${dir}/${name}.json`;
+    let st = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+    if (!st || String(st.from) !== String(from) || String(st.to) !== String(to) || st.width !== width || st.height !== height)
+        st = { from, to, width, height, done: 0 };
+    const cells = lineCells(from, to);
+    const total = cells.length - 1;
+    const sideZ = Math.abs(to[2] - from[2]) <= Math.abs(to[0] - from[0]); // tunnel runs mostly along x -> widen in z
+    const half = Math.floor(width / 2);
+    let carved = 0, torches = 0, steps = 0, note = '';
+    log(bot, `digTunnel ${name}: ${st.done}/${total} done, digging ${maxSteps} steps`);
+
+    while (steps < maxSteps && st.done < total) {
+        const i = st.done + 1;
+        const c = cells[i];
+        const cols = [];
+        for (let o = -half; o <= half; o++) cols.push(sideZ ? { x: c.x, z: c.z + o } : { x: c.x + o, z: c.z });
+
+        // 1) Liquids anywhere in the cross-section ahead: stop, don't flood the tunnel.
+        const liquid = cols.flatMap(col => {
+            const hit = [];
+            for (let y = c.y + 1; y <= c.y + height; y++) {
+                const b = bot.blockAt(new Vec3(col.x, y, col.z));
+                if (b && isLiquid(b.name)) hit.push(`${b.name} at (${col.x},${y},${col.z})`);
+            }
+            return hit;
+        })[0];
+        if (liquid) { note = `STOPPED ${total - i + 1} blocks before the end: water/lava in the way (${liquid}). Route around it or pick a different line.`; break; }
+
+        // 2) Floor: every column needs a solid block to walk on; fill small gaps with cobblestone.
+        let floorFail = '';
+        for (const col of cols) {
+            const fb = bot.blockAt(new Vec3(col.x, c.y, col.z));
+            if (isSolid(fb)) continue;
+            const p = new Vec3(col.x, c.y, col.z);
+            if (isProtected(p)) continue;
+            if (countItem(bot, 'cobblestone') > 0 && await placeBlock(bot, 'cobblestone', col.x, c.y, col.z, 'bottom')) carved++;
+            else { floorFail = `no floor at (${col.x},${c.y},${col.z})${countItem(bot, 'cobblestone') > 0 ? '' : ' and no cobblestone to fill it'}`; break; }
+        }
+        if (floorFail) { note = `STOPPED: ${floorFail}. Bring cobblestone and call digTunnel again.`; break; }
+
+        // 3) Carve the cross-section.
+        let unbreakable = '';
+        for (const col of cols) {
+            for (let y = c.y + height; y >= c.y + 1; y--) {
+                const p = new Vec3(col.x, y, col.z);
+                if (isProtected(p)) continue;
+                const b = bot.blockAt(p);
+                if (!b || b.name === 'air' || isLiquid(b.name)) continue;
+                if (b.name === 'bedrock' || b.name === 'barrier') { unbreakable = `${b.name} at (${col.x},${y},${col.z})`; break; }
+                if (await breakBlockAt(bot, col.x, y, col.z)) carved++;
+            }
+            if (unbreakable) break;
+        }
+        if (unbreakable) { note = `STOPPED ${total - i + 1} blocks before the end: ${unbreakable} cannot be dug. Pick another line.`; break; }
+
+        // 4) Light: one torch every 8 blocks on the floor of the centre column.
+        if (i % 8 === 0 || i === total) {
+            const tp = new Vec3(c.x, c.y + 1, c.z);
+            const tb = bot.blockAt(tp);
+            if (!isProtected(tp) && tb?.name === 'air') {
+                if (countItem(bot, 'torch') > 0 && await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'bottom')) torches++;
+                else if (!note) note = '(out of torches - the tunnel is dark beyond here; bring torches and place them every 8 blocks)';
+            }
+        }
+
+        st.done = i; steps++;
+        writeFileSync(path, JSON.stringify(st));
+        if (st.done % 8 === 0) log(bot, `digTunnel ${name}: ${st.done}/${total}`);
+    }
+
+    writeFileSync(path, JSON.stringify(st));
+    const end = cells[st.done], next = cells[Math.min(total, st.done + 1)];
+    const where = `(${end.x},${end.y},${end.z})`;
+    const info = `${carved} blocks carved, ${torches} torches placed, torches left: ${countItem(bot, 'torch')}`;
+    if (st.done >= total) return `digTunnel "${name}" COMPLETE: ${total} blocks long, from (${from.join(',')}) to (${to.join(',')}), ${width} wide and ${height} high floor-to-ceiling +1. ${info}${note ? ' ' + note : ''} Walk it end to end (or observeFrom) to check it, then update the plan.`;
+    return `digTunnel "${name}": ${st.done}/${total} done, tunnel face now at ${where}, next step at (${next.x},${next.y},${next.z}). ${info}.${note ? ' ' + note : ''} Call digTunnel again with the same arguments to continue.`;
+}
