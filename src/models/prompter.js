@@ -288,10 +288,14 @@ export class Prompter {
             // where its collection spots are and what they yield without having to ask.
             let text = '';
             try {
-                for (const p of this.agent.memory_bank?.listPlaces?.() || []) {
+                const places = this.agent.memory_bank?.listPlaces?.() || [];
+                const fmt = p => {
                     const seen = Object.entries(p.found || {}).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} x${n}`).join(', ');
-                    text += `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${seen ? ` | seen: ${seen}` : ''}\n`;
-                }
+                    return `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${seen ? ` | seen: ${seen}` : ''}`;
+                };
+                const owner = places.filter(p => p.source === 'owner'), bot = places.filter(p => p.source !== 'owner');
+                if (owner.length) text += 'Owner-set places (fixed by the owners - use them, never move them):\n' + owner.map(fmt).join('\n') + '\n';
+                if (bot.length) text += 'Bot-remembered places (saved by you with rememberHere):\n' + bot.map(fmt).join('\n') + '\n';
             } catch {}
             prompt = prompt.replaceAll('$SAVED_PLACES', text ? text.trim() : '(no saved places yet - save one with rememberHere name)');
         }

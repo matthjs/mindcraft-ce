@@ -33,24 +33,32 @@ export class MemoryBank {
 		} catch {}
 	}
 
-	rememberPlace(name, x, y, z, note = null) {
+	// source: 'owner' for places an owner set (written into places.json, or a spot an owner pointed at),
+	// 'bot' for places the bot saved itself with rememberHere. Owner places are never moved or dropped by the
+	// bot or by the size cap; the two groups are listed apart in the prompt.
+	rememberPlace(name, x, y, z, note = null, source = 'bot') {
 		name = String(name || '').trim().slice(0, 40);
-		if (!name) return;
-		// Over the cap: drop the oldest place that is not essential (base, death spot, collection spots stay).
+		if (!name) return false;
+		const existing = this.info[name];
+		if (existing?.source === 'owner' && source !== 'owner') return false; // the bot may not move an owner's place
+		// Over the cap: drop the oldest bot-remembered place that is not essential; owner places stay.
 		if (!this.memory[name] && Object.keys(this.memory).length >= MAX_PLACES) {
-			const victims = Object.keys(this.memory).filter(n => !ESSENTIAL(n))
+			const victims = Object.keys(this.memory).filter(n => !ESSENTIAL(n) && this.info[n]?.source !== 'owner')
 				.sort((a, b) => (this.info[a]?.at || 0) - (this.info[b]?.at || 0));
 			while (Object.keys(this.memory).length >= MAX_PLACES && victims.length) {
 				const v = victims.shift();
 				delete this.memory[v]; delete this.info[v];
 			}
+			if (Object.keys(this.memory).length >= MAX_PLACES) return false; // all full of protected places
 		}
 		this.memory[name] = [x, y, z];
 		this.info[name] ??= { found: {} };
 		this.info[name].found ??= {};
+		this.info[name].source = source === 'owner' ? 'owner' : (this.info[name].source || 'bot');
 		this.info[name].at = Date.now();
 		if (note != null && String(note).trim()) this.info[name].note = String(note).trim().slice(0, NOTE_LEN);
 		this._save();
+		return true;
 	}
 
 	recallPlace(name) {
@@ -75,6 +83,7 @@ export class MemoryBank {
 		return Object.keys(this.memory).map(name => ({
 			name, pos: this.memory[name],
 			note: this.info[name]?.note || '', found: this.info[name]?.found || {},
+			source: this.info[name]?.source === 'owner' ? 'owner' : 'bot',
 		}));
 	}
 

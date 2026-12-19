@@ -176,7 +176,8 @@ export const actionsList = [
         },
         perform: async function (agent, name, note = null) {
             const pos = agent.bot.entity.position;
-            agent.memory_bank.rememberPlace(name, pos.x, pos.y, pos.z, note);
+            if (!agent.memory_bank.rememberPlace(name, pos.x, pos.y, pos.z, note, 'bot'))
+                return `Could not save "${name}": that name is an owner's place (the bot may not move it) or the saved-places list is full. Pick another name.`;
             return `Location saved as "${name}"${note ? ` (${note})` : ''}.`;
         }
     },

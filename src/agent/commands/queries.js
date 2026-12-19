@@ -235,7 +235,12 @@ export const queryList = [
         perform: async function (agent) {
             const list = agent.memory_bank.listPlaces?.() || [];
             if (!list.length) return 'No saved places yet (save one with rememberHere name).';
-            return 'Saved places:\n' + list.map(p => `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${Object.keys(p.found || {}).length ? ` | seen: ${Object.entries(p.found).map(([k, n]) => `${k} x${n}`).join(', ')}` : ''}`).join('\n');
+            const fmt = p => `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${Object.keys(p.found || {}).length ? ` | seen: ${Object.entries(p.found).map(([k, n]) => `${k} x${n}`).join(', ')}` : ''}`;
+            const owner = list.filter(p => p.source === 'owner'), bot = list.filter(p => p.source !== 'owner');
+            let out = 'Saved places:';
+            if (owner.length) out += '\nOwner-set places (set by the owners:\n' + owner.map(fmt).join('\n');
+            if (bot.length) out += '\nBot-remembered places (saved by you):\n' + bot.map(fmt).join('\n');
+            return out;
         }
     }, 
     {
