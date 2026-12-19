@@ -11,6 +11,13 @@ const LITTER = new Set(['cobblestone', 'dirt']);
 const KEY = p => `${p.x},${p.y},${p.z}`;
 
 export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
+    const out = (msg) => { log(bot, msg); return msg; };
+    assertActionOwner(bot);
+    const r = await cleanupLitterInner(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters });
+    return out(r);
+}
+
+async function cleanupLitterInner(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
     assertActionOwner(bot);
     const minX = Math.floor(Math.min(x1, x2)), maxX = Math.floor(Math.max(x1, x2));
     const minY = Math.floor(Math.min(y1, y2)), maxY = Math.floor(Math.max(y1, y2));
