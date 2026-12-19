@@ -49,9 +49,20 @@ class InspectBuilding extends BaseTool {
     }
     execute(agent, minX, minY, minZ, maxX, maxY, maxZ, detail = 'grid') {
         if (!['grid','summary'].includes(detail)) throw new Error('detail must be summary or grid.');
-        const sizes = [maxX-minX+1, maxY-minY+1, maxZ-minZ+1];
-        if (sizes.some(size => !Number.isSafeInteger(size) || size < 1 || size > 16) || sizes[0]*sizes[1]*sizes[2] > 4096)
-            throw new Error('Invalid building bounds: use inclusive min/max, at most 16 blocks per axis and 4096 cells.');
+        // Swapped corners mean the same box.
+        if (maxX < minX) [minX, maxX] = [maxX, minX];
+        if (maxY < minY) [minY, maxY] = [maxY, minY];
+        if (maxZ < minZ) [minZ, maxZ] = [maxZ, minZ];
+        if (![minX,minY,minZ,maxX,maxY,maxZ].every(Number.isSafeInteger))
+            throw new Error('Building bounds must be whole numbers: minX, minY, minZ, maxX, maxY, maxZ.');
+        // A box over the 16-per-axis limit is clamped to the first 16x16x16 sub-box instead of failing: the
+        // model used to retry the same oversized box over and over. The note says where the rest is.
+        const requested = {minX, minY, minZ, maxX, maxY, maxZ};
+        const clampedAxes = [];
+        if (maxX - minX + 1 > 16) { maxX = minX + 15; clampedAxes.push('x'); }
+        if (maxY - minY + 1 > 16) { maxY = minY + 15; clampedAxes.push('y'); }
+        if (maxZ - minZ + 1 > 16) { maxZ = minZ + 15; clampedAxes.push('z'); }
+        const clamped = clampedAxes.length > 0;
         const palette = [{name:'air'}, {unloaded:true}], keys = new Map([['air', 0], ['unloaded', 1]]);
         let unseenEntry = null;
         const counts = [0, 0], layers = [];
@@ -80,7 +91,7 @@ class InspectBuilding extends BaseTool {
             }
             layers.push({y,rows});
         }
-        return JSON.stringify({bounds:{minX,minY,minZ,maxX,maxY,maxZ}, format:'Each layer is y; rows advance z from minZ; space-separated base36 palette IDs advance x from minX.',
+        return JSON.stringify({bounds:{minX,minY,minZ,maxX,maxY,maxZ}, ...(clamped ? {clamped, note:`Requested box was over 16 blocks on axis ${clampedAxes.join('+')}; inspected only the ${maxX-minX+1}x${maxY-minY+1}x${maxZ-minZ+1} sub-box at the min corner. Call inspectBuilding again for the neighbouring sub-boxes if you need the rest.`} : {}), format:'Each layer is y; rows advance z from minZ; space-separated base36 palette IDs advance x from minX.',
             palette:palette.map((entry,id)=>({id:id.toString(36),...entry,count:counts[id]})), ...(detail === 'summary' ? {} : {layers})});
     }
 }

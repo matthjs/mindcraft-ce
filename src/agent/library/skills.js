@@ -411,7 +411,9 @@ export async function attackNearest(bot, mobType, kill=true) {
     if (mob) {
         return await attackEntity(bot, mob, kill);
     }
-    log(bot, 'Could not find any '+mobType+' to attack.');
+    const near = [...new Set(world.getNearbyEntities(bot, 24).map(e => e.name))].slice(0, 10);
+    log(bot, 'Could not find any ' + mobType + ' to attack.' +
+        (near.length ? ` Entities nearby: ${near.join(', ')}. Do not retry ${mobType}.` : ' Nothing nearby - do not retry.'));
     return false;
 }
 
@@ -558,10 +560,11 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null, op
     assertActionOwner(bot);
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
+    const searchRange = options.range || 64;
     const result = await collectBlocks(bot, mc.normalizeMinecraftName(blockType), num, {
         find: predicate => world.getNearestBlocksWhere(bot, block => predicate(block) &&
             (!options.within || options.within(block.position)) &&
-            (!block.position || movements.safeToBreak(block) || block.name === 'obsidian'), 64, 128)
+            (!block.position || movements.safeToBreak(block) || block.name === 'obsidian'), searchRange, 128)
             .filter(block => predicate(block) && (!options.within || options.within(block.position)) && (movements.safeToBreak(block) || block.name === 'obsidian')),
         // A plant's drops land where the bot can walk. Digging for them would dig through the farmland and the
         // young crops beside it, so only a solid block's drops may be dug for.
@@ -1837,7 +1840,21 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         block = world.getNearestBlock(bot, blockType, range);
     }
     if (!block) {
-        log(bot, `Could not find any ${blockType} in ${range} blocks.`);
+        // e.g. no oak_log nearby: name the nearest same-kind blocks (spruce_log, dark_oak_log...) instead of
+        // letting the model repeat the same search.
+        const suffix = blockType.includes('_') ? blockType.slice(blockType.indexOf('_')) : '';
+        let alts = [];
+        if (suffix) {
+            const seen = new Set();
+            for (const b of world.getNearestBlocksWhere(bot, b => b && b.name !== blockType && b.name.endsWith(suffix), range, 24)) {
+                seen.add(b.name);
+                if (seen.size >= 5) break;
+            }
+            alts = [...seen];
+        }
+        log(bot, `Could not find any ${blockType} in ${range} blocks.` +
+            (alts.length ? ` Similar blocks nearby: ${alts.join(', ')}. Use one of those or look somewhere else - do not repeat this search.`
+                         : ` Do not repeat this search - look somewhere else or use something else.`));
         return false;
     }
     log(bot, `Found ${blockType} at ${block.position}. Navigating...`);
@@ -1856,7 +1873,11 @@ export async function goToNearestEntity(bot, entityType, min_distance=2, range=6
      **/
     let entity = world.getNearestEntityWhere(bot, entity => entity.name === entityType, range);
     if (!entity) {
-        log(bot, `Could not find any ${entityType} in ${range} blocks.`);
+        // Say what IS around, so the model stops repeating a search that cannot succeed.
+        const near = [...new Set(world.getNearbyEntities(bot, Math.min(range, 64)).map(e => e.name))].slice(0, 10);
+        log(bot, `Could not find any ${entityType} in ${range} blocks.` +
+            (near.length ? ` Entities nearby: ${near.join(', ')}. Do not search for ${entityType} again in this area - use one that is listed or do something else.`
+                         : ` Nothing is nearby. Do not repeat this search - do something else.`));
         return false;
     }
     let distance = bot.entity.position.distanceTo(entity.position);
@@ -2189,6 +2210,17 @@ export async function goToBed(bot) {
      * @example
      * await skills.goToBed(bot);
      **/
+    // Sleeping only works at night (or in a thunderstorm): the same range mineflayer's bot.sleep accepts.
+    // Checking here, before walking to a bed, saves the trip and stops the daytime goToBed loop cold.
+    const timeOfDay = bot.time?.timeOfDay;
+    const canSleep = timeOfDay == null || (timeOfDay >= 12541 && timeOfDay <= 23458) || (bot.isRaining && bot.thunderState > 0);
+    if (!canSleep) {
+        bot._daytimeBedRefusals = (bot._daytimeBedRefusals || 0) + 1;
+        log(bot, `It is daytime (time ${Math.round(timeOfDay)}) - sleeping is impossible now. Do NOT call goToBed again before dusk: do the daytime steps of <task_plan> instead.` +
+            (bot._daytimeBedRefusals >= 2 ? ` (goToBed has now been refused ${bot._daytimeBedRefusals} times today - calling it again is a mistake.)` : ''));
+        return false;
+    }
+    bot._daytimeBedRefusals = 0;
     // Occupancy is recorded on the head half. Discard foot halves before limiting the search.
     const freeBed = block => {
         if (!block?.name.endsWith('_bed')) return false;

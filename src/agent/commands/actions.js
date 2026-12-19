@@ -357,16 +357,20 @@ export const actionsList = [
     },
     {
         name: '!goToBed',
-        description: 'Go to the nearest bed and sleep.',
+        description: 'Go to your own free bed and sleep. Works only at night or in a thunderstorm (timeOfDay 12541-23458); it fails in the daytime - check the time in <stats> and never call it by day.',
         perform: runAsAction(async (agent) => {
             return await skills.goToBed(agent.bot);
         })
     },
     {
         name: '!stay',
-        description: 'Stay in the current location no matter what. Pauses all modes.',
-        params: {'type': { type: 'int', description: 'The number of seconds to stay. -1 for forever.', domain: [-1, Number.MAX_SAFE_INTEGER] }},
+        description: 'Stand still for a short wait (seconds, capped at 120). Use only for a brief wait; do NOT use it to wait out the night or long downtime - do indoor plan steps, or goToBed at night.',
+        params: {'type': { type: 'int', description: 'The number of seconds to stay (capped at 120). -1 only when the owner told you to stay put.', domain: [-1, Number.MAX_SAFE_INTEGER] }},
         perform: runAsAction(async (agent, seconds) => {
+            if (seconds > 120) {
+                skills.log(agent.bot, `Stay capped at 120 seconds (asked ${seconds}). Use the time for plan steps instead of waiting.`);
+                seconds = 120;
+            }
             return await skills.stay(agent.bot, seconds);
         })
     },

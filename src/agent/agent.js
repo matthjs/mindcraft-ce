@@ -215,42 +215,49 @@ export class Agent {
         const dropDy = Math.abs(p.y - dy);
         // A drop 50 blocks below the base is not "5 blocks away": the walk is a winding cave, not a straight line.
         const estSec = Math.ceil((Math.hypot(dist, dropDy) * (dropDy > 8 ? 2.2 : 1.4)) / 4.5);
-        const gearSec = 20;                              // grab a weapon, shield and food from the base chest
+        const gearSec = 25;                              // armor, shield, weapon and food from the base chest
         const remaining = 285;                          // drops vanish 5 min after death; this message is 5 s in
         const killer = String(deathMessage || '');
         const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper|skeleton|stray|bogged/i);
+        const ranged = /pillager|skeleton|stray|bogged|witch/i.test(killer);
         const t = this.bot.time?.timeOfDay ?? 0;
-        const night = t >= 12500 && t <= 23000;
-        // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. Night and a
-        // dangerous killer are cautions, not vetoes.
-        const worthwhile = estSec + gearSec + 15 <= remaining;
-        if (!sameSpot && worthwhile) this._lastRecoveryAttempt = { pos: drop.slice(), at: Date.now() };
-        const cautions = [];
-        if (dropDy > 8) cautions.push(`the spot is ${Math.round(dropDy)} blocks ${dy < p.y ? 'below' : 'above'} you (a cave or cliff, mobs inside) - go in armed and lit, and turn back if it is too dangerous`);
-        if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
+        const night = t >= 12541 && t <= 23458;         // same range mineflayer's sleep accepts
+        // After respawning the bot is almost always empty-handed. Walking back at a ranged mob with no shield
+        // or armor is how the 21:12-21:15 skeleton loop happened: the chest kit comes first.
+        const inv = this.bot.inventory?.items?.() ?? [];
+        const hasShield = inv.some(i => i.name === 'shield');
+        const hasArmor = inv.some(i => /_(helmet|chestplate|leggings|boots)$/.test(i.name));
+        const gearFirst = ranged && !hasShield && !hasArmor;
         // Death spiral: twice or more in the last 10 minutes means the area is lethal right now (and the bot is
         // respawning empty each time) - never run back out for drops. Also covers dying again near where the
         // last recovery was attempted (the drops were 15-20 blocks apart in the 21:12-21:15 loop, so the
         // exact-position check alone missed it).
         const now = Date.now();
-        this._deathTimes = (this._deathTimes || []).filter(t => now - t < 10 * 60 * 1000);
+        this._deathTimes = (this._deathTimes || []).filter(tt => now - tt < 10 * 60 * 1000);
         this._deathTimes.push(now);
         const spiral = this._deathTimes.length >= 2;
         const prev = this._lastRecoveryAttempt;
-        const sameSpot = prev && now - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 40 && Math.abs(prev.pos[1] - dy) < 16;
+        const sameSpot = !!(prev && now - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 40 && Math.abs(prev.pos[1] - dy) < 16);
+        // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. The spiral
+        // and same-spot guards are hard vetoes; night and a dangerous killer are cautions, not vetoes.
+        const worthwhile = !spiral && !sameSpot && estSec + gearSec + 15 <= remaining;
+        if (worthwhile) this._lastRecoveryAttempt = { pos: drop.slice(), at: now };
+        const cautions = [];
+        if (dropDy > 8) cautions.push(`the spot is ${Math.round(dropDy)} blocks ${dy < p.y ? 'below' : 'above'} you (a cave or cliff, mobs inside) - go in armed and lit, and turn back if it is too dangerous`);
+        if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
+        if (gearFirst) cautions.push(`a ${ranged[0].toLowerCase()} killed you and you respawned with no armor and no shield - do NOT walk out bare: take armor, a shield, a sword/axe and food from the base chest first`);
+        const reasons = [];
         if (spiral) reasons.push(`you have died ${this._deathTimes.length} times in the last 10 minutes - stop going back for drops: gear up, eat and light the area at the base first`);
         else if (sameSpot) reasons.push('you already died once going back for that spot - do not run back into it');
+        if (estSec + gearSec + 15 > remaining) reasons.push(`${Math.round(dist)} blocks away: ~${estSec} s to walk there, but the drops vanish in about ${remaining} s`);
         // Night is not a reason to give up: the bot respawns next to its bed, and sleeping skips the night in a
         // few seconds of real time while the 5-minute drop clock only advances in real time.
         const sleepFirst = night ? 'It is night and you respawn right by your bed: sleep first (goToBed) - morning comes in seconds and the drop clock barely moves. ' : '';
-        const reasons = worthwhile ? cautions : [`${Math.round(dist)} blocks away: ~${estSec} s to walk there, but the drops vanish in about ${remaining} s`];
-        return { drop, dist: Math.round(dist), estSec, worthwhile, cautions, reasons, sleepFirst };
+        return { drop, dist: Math.round(dist), estSec, worthwhile, cautions, reasons, sleepFirst, gearFirst };
     }
 
     _resumeAfterDeath(deathMessage) {
-        let plan = '';
-        try { plan = readFileSync(`./bots/${this.name}/plan.md`, 'utf8').trim(); } catch {}
-        if (!plan) return;
+        // Also runs when there is no plan: the drop recovery message matters without one too.
         const now = Date.now();
         this._deathResumes = (this._deathResumes || []).filter(t => now - t < 30 * 60 * 1000);
         if (this._deathResumes.length >= 3) {
@@ -263,14 +270,18 @@ export class Agent {
             let recovery;
             if (!rec) recovery = 'Your dropped items lie where you died and vanish 5 minutes after death.';
             else if (rec.worthwhile) {
-                recovery = `${rec.sleepFirst}Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. Grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
+                const gear = rec.gearFirst
+                    ? 'FIRST take armor, a shield, a sword or axe and some food from the base chest (25 s max - you respawned empty-handed and a ranged mob killed you), '
+                    : 'Grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), ';
+                recovery = `${rec.sleepFirst}Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. ${gear}then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
                 // Getting the drops back beats any other job (an older owner order, the bridge, mining): pin it
                 // at the top of the plan and cut the running action short, exactly like a new owner order.
                 try {
                     const file = `./bots/${this.name}/plan.md`;
                     let plan = '';
                     try { plan = readFileSync(file, 'utf8'); } catch {}
-                    const line = `[ ] GET YOUR DROPS BACK NOW (TOP PRIORITY - before anything else, they vanish 5 minutes after death): goToRememberedPlace last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}) - grabbing a sword/shield/food from the base chest on the way is fine if it is quick${rec.sleepFirst ? '; at night sleep first at the bed right here, then go at once' : ''}.`;
+                    const steps = `${rec.gearFirst ? '1) from the base chest take armor, shield, sword/axe, food (25 s max; shield FIRST - a ranged mob killed you and you are bare); 2) ' : '1) '}goToRememberedPlace last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}) - it picks the drops up on arrival${rec.sleepFirst ? '; at night sleep first at the bed right here, then go at once' : ''}.`;
+                    const line = `[ ] GET YOUR DROPS BACK NOW (TOP PRIORITY - before anything else, they vanish 5 minutes after death): ${steps}`;
                     plan = plan.split('\n').filter(l => !l.startsWith('[ ] GET YOUR DROPS BACK')).join('\n').trim();
                     writeFileSync(file, line + '\n' + plan);
                     if (this.actions?.executing && !this.bot?.isSleeping) Promise.resolve(this.actions.stop()).catch(() => {});

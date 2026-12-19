@@ -30,8 +30,33 @@ export class MemoryBank {
 	_save() {
 		if (!this.file) return;
 		try {
+			this._mergeDisk(); // keep places/chests edited on disk while the bot was running
 			mkdirSync(dirname(this.file), { recursive: true });
 			writeFileSync(this.file, JSON.stringify({ places: this.memory, info: this.info, chests: this.chests }, null, 1));
+		} catch {}
+	}
+
+	// places.json can be edited from outside the running bot (an owner setting a collection spot, a script
+	// adding a place). Without this, the next save from the bot's older in-memory copy silently dropped those
+	// entries - collection_spot_stone disappeared that way. Merge disk entries the bot has never seen, and any
+	// owner place whose disk copy is newer than the one in memory.
+	_mergeDisk() {
+		if (!this.file || !existsSync(this.file)) return;
+		try {
+			const disk = JSON.parse(readFileSync(this.file, 'utf8'));
+			for (const [name, pos] of Object.entries(disk.places || {})) {
+				const dinfo = disk.info?.[name] || {};
+				const mine = this.info[name] || {};
+				const outsideOwner = dinfo.source === 'owner' && (dinfo.at || 0) > (mine.at || 0);
+				if (!this.memory[name] || outsideOwner) {
+					this.memory[name] = pos;
+					this.info[name] = { ...dinfo };
+				}
+			}
+			for (const [key, c] of Object.entries(disk.chests || {})) {
+				const mine = this.chests[key];
+				if (!mine || (c.at || 0) > (mine.at || 0)) this.chests[key] = c;
+			}
 		} catch {}
 	}
 
