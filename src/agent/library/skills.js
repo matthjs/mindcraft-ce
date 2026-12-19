@@ -101,11 +101,22 @@ export async function craftRecipe(bot, itemName, num=1) {
             recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
         }
     }
+    // From here on, a table we placed (from the bot's own inventory) must always be taken back - also when
+    // crafting fails or throws. The bot carries its own crafting table, so it can craft anywhere.
+    const reclaimTable = async () => {
+        if (!placedTable) return;
+        placedTable = false;
+        try { await collectBlock(bot, 'crafting_table', 1); } catch {}
+        if ((world.getInventoryCounts(bot)['crafting_table'] || 0) === 0 && craftingTable) {
+            try {
+                await breakBlockAt(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z);
+                await pickupNearbyItems(bot);
+            } catch {}
+        }
+    };
+    try {
     if (!recipes || recipes.length === 0) {
         log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
-        if (placedTable) {
-            await collectBlock(bot, 'crafting_table', 1);
-        }
         return false;
     }
     
@@ -130,9 +141,7 @@ export async function craftRecipe(bot, itemName, num=1) {
         log(bot, `Not enough ${missing} to craft ${num}, crafted ${plan.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
     }
     else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
-    if (placedTable) {
-        await collectBlock(bot, 'crafting_table', 1);
-    }
+    await reclaimTable();
 
     //Equip any armor the bot may have crafted.
     //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
@@ -145,6 +154,7 @@ export async function craftRecipe(bot, itemName, num=1) {
     }
 
     return true;
+    } finally { await reclaimTable(); }
 }
 
 export async function wait(bot, milliseconds) {
