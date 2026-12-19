@@ -1,9 +1,16 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { dirname } from 'path';
 
-// Named places the bot remembers (base, last death spot, quarries / sand pits...). Saved to
+// Named places the bot remembers (base, last death spot, collection spots...). Saved to
 // bots/<name>/places.json so a restart does not forget them. Each place can carry a note and a tally of what
-// has been dug near it, so a quarry learns what it yields.
+// has been dug near it, so a collection spot learns what it yields.
+// The list is kept small on purpose (it is shown to the model on every request): at most MAX_PLACES places,
+// the oldest non-essential ones go first; a note is cut to NOTE_LEN; a found-tally keeps its top FOUND_KEYS.
+const MAX_PLACES = 20;
+const NOTE_LEN = 120;
+const FOUND_KEYS = 12;
+const ESSENTIAL = name => name === 'base' || name === 'last_death_position' || /^collection_spot/.test(name);
+
 export class MemoryBank {
 	constructor(file = null) {
 		this.file = file;
@@ -27,10 +34,22 @@ export class MemoryBank {
 	}
 
 	rememberPlace(name, x, y, z, note = null) {
+		name = String(name || '').trim().slice(0, 40);
+		if (!name) return;
+		// Over the cap: drop the oldest place that is not essential (base, death spot, collection spots stay).
+		if (!this.memory[name] && Object.keys(this.memory).length >= MAX_PLACES) {
+			const victims = Object.keys(this.memory).filter(n => !ESSENTIAL(n))
+				.sort((a, b) => (this.info[a]?.at || 0) - (this.info[b]?.at || 0));
+			while (Object.keys(this.memory).length >= MAX_PLACES && victims.length) {
+				const v = victims.shift();
+				delete this.memory[v]; delete this.info[v];
+			}
+		}
 		this.memory[name] = [x, y, z];
 		this.info[name] ??= { found: {} };
 		this.info[name].found ??= {};
-		if (note != null && String(note).trim()) this.info[name].note = String(note).trim().slice(0, 300);
+		this.info[name].at = Date.now();
+		if (note != null && String(note).trim()) this.info[name].note = String(note).trim().slice(0, NOTE_LEN);
 		this._save();
 	}
 
@@ -47,7 +66,7 @@ export class MemoryBank {
 	notePlace(name, note) {
 		if (!this.memory[name]) return false;
 		this.info[name] ??= { found: {} };
-		this.info[name].note = String(note || '').trim().slice(0, 300);
+		this.info[name].note = String(note || '').trim().slice(0, NOTE_LEN);
 		this._save();
 		return true;
 	}
@@ -68,7 +87,14 @@ export class MemoryBank {
 			if (Math.abs(pos.x - x) <= 24 && Math.abs(pos.z - z) <= 24 && Math.abs(pos.y - y) <= 20) {
 				const info = (this.info[name] ??= { found: {} });
 				info.found ??= {};
-				info.found[blockName] = (info.found[blockName] || 0) + n;
+				info.found[blockName] = Math.min(9999, (info.found[blockName] || 0) + n);
+				// Keep the tally small: only the FOUND_KEYS most-dug blocks stay on record.
+				const keys = Object.keys(info.found);
+				if (keys.length > FOUND_KEYS) {
+					const keep = keys.sort((a, b) => info.found[b] - info.found[a]).slice(0, FOUND_KEYS);
+					info.found = Object.fromEntries(keep.map(k => [k, info.found[k]]));
+				}
+				info.at = Date.now();
 				changed = true;
 			}
 		}
