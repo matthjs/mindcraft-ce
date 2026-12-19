@@ -192,17 +192,41 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
 
 // ---- Templates: the model picks what and where, the code lays out a correct, good-looking structure. ----
 
-const DEFAULT_BRIDGE = { deck: 'spruce_planks', edge: 'stripped_spruce_log', pillar: 'cobblestone', railing: 'spruce_fence',
-    post: 'spruce_log', light: 'torch', stairs: 'spruce_stairs', slab: 'spruce_slab', tower: 'cobblestone', towerTrim: 'cobblestone_wall' };
+// Bridge styles: block choice per role. The shape is fixed in bridgeParts; a style (or a palette override)
+// only picks the blocks. classic is auto-gatherable (spruce + stone bricks + torches).
+const BRIDGE_STYLES = {
+    classic: {
+        deck: 'spruce_planks', edge: 'stripped_spruce_log', inlay: 'spruce_log',
+        pillar: 'stone_bricks', arch: 'stone_brick_stairs', under: 'stone_brick_slab',
+        railing: 'spruce_fence', post: 'spruce_log', light: 'torch', slab: 'spruce_slab',
+        tower: 'stone_bricks', towerTrim: 'stone_brick_wall',
+    },
+    rustic: {
+        deck: 'oak_planks', edge: 'oak_log', inlay: 'stripped_oak_log',
+        pillar: 'cobblestone', arch: 'cobblestone_stairs', under: 'cobblestone_slab',
+        railing: 'oak_fence', post: 'oak_log', light: 'torch', slab: 'oak_slab',
+        tower: 'cobblestone', towerTrim: 'cobblestone_wall',
+    },
+    royal: {
+        deck: 'dark_oak_planks', edge: 'dark_oak_log', inlay: 'stripped_dark_oak_log',
+        pillar: 'deepslate_bricks', arch: 'deepslate_tile_stairs', under: 'deepslate_tile_slab',
+        railing: 'dark_oak_fence', post: 'dark_oak_log', light: 'lantern', slab: 'dark_oak_slab',
+        tower: 'deepslate_bricks', towerTrim: 'deepslate_tile_wall',
+    },
+};
 
-// A straight bridge between two deck end points (same y, along x or z): deck with trim edges, pillars to the
-// ground with stair brackets, fence railings with posts and lights, and a gateway tower pair at each end.
-export function bridgeParts(from, to, { width = 5, spacing = 5, palette = {} } = {}) {
-    const P = { ...DEFAULT_BRIDGE, ...palette };
+// A straight bridge between two deck end points (same y, along x or z): plank deck with log trim edges and a
+// contrasting centre stripe, fence railings, stone piers down to the ground with a brick arch between them
+// under the deck edges, posts with lights on every pier, and a two-deep gateway tower pair with a beam and
+// slab roof at each end.
+export function bridgeParts(from, to, { width = 5, spacing = 5, style = 'classic', palette = {} } = {}) {
+    if (!BRIDGE_STYLES[style]) throw new Error(`Unknown bridge style "${style}". Available: ${Object.keys(BRIDGE_STYLES).join(', ')}.`);
+    const P = { ...BRIDGE_STYLES[style], ...palette };
     const [x1, y, z1] = from.map(Math.floor), [x2, , z2] = to.map(Math.floor);
     const alongX = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
     if (alongX ? z1 !== z2 : x1 !== x2) throw new Error('The bridge must be straight: give two end points with the same z (east-west) or the same x (north-south).');
     width = Math.max(3, Math.min(9, Math.floor(width) | 1));
+    spacing = Math.max(4, Math.min(10, Math.floor(spacing) || 5));
     const h = (width - 1) / 2;
     const [a0, a1] = alongX ? [Math.min(x1, x2), Math.max(x1, x2)] : [Math.min(z1, z2), Math.max(z1, z2)];
     const c0 = alongX ? z1 : x1;
@@ -212,34 +236,49 @@ export function bridgeParts(from, to, { width = 5, spacing = 5, palette = {} } =
     const box = (aA, yA, cA, aB, yB, cB, block, extra = {}) => ({ box: [...at(aA, yA, cA), ...at(aB, yB, cB)], block, ...extra });
     const face = (dirAlong) => alongX ? (dirAlong > 0 ? 'east' : 'west') : (dirAlong > 0 ? 'south' : 'north');
     const parts = [];
-    // Clear the walkway (old shelters, snow, leaves) and lay the deck, swapping old deck blocks.
+    const piers = [];
+    for (let a = a0 + spacing; a <= a1 - 2; a += spacing) piers.push(a);
+
+    // 1) Clear the walkway (old shelters, snow, leaves), lay the deck with trim edges and a centre inlay stripe.
     parts.push(box(a0, y + 1, c0 - h, a1, y + 4, c0 + h, 'air'));
     parts.push(box(a0, y, c0 - h, a1, y, c0 + h, P.deck, { replace: true }));
     parts.push(box(a0, y, c0 - h, a1, y, c0 - h, P.edge, { replace: true }));
     parts.push(box(a0, y, c0 + h, a1, y, c0 + h, P.edge, { replace: true }));
-    // Railings along both edges.
+    if (P.inlay && width >= 5) parts.push(box(a0, y, c0, a1, y, c0, P.inlay, { replace: true }));
+    // 2) Railings along both edges.
     parts.push(box(a0, y + 1, c0 - h, a1, y + 1, c0 - h, P.railing));
     parts.push(box(a0, y + 1, c0 + h, a1, y + 1, c0 + h, P.railing));
-    // Pillars, stair brackets under the edges, posts with lights.
-    for (let a = a0 + spacing; a <= a1 - 2; a += spacing) {
+    // 3) Piers to the ground, each with a post and a light on top.
+    for (const a of piers) for (const c of [c0 - h, c0 + h]) {
+        parts.push({ pillar: at(a, y - 1, c), block: P.pillar });
+        parts.push(box(a, y + 1, c, a, y + 1, c, P.post));
+        parts.push(box(a, y + 2, c, a, y + 2, c, P.light));
+    }
+    // 4) Brick arch under the deck edges between the piers: an upside-down stair against each pier, a slab next.
+    if (piers.length) for (let a = piers[0] - 2; a <= piers[piers.length - 1] + 2; a++) {
+        if (a < a0 || a > a1 || piers.includes(a)) continue;
         for (const c of [c0 - h, c0 + h]) {
-            parts.push({ pillar: at(a, y - 1, c), block: P.pillar });
-            parts.push(box(a - 1, y - 1, c, a - 1, y - 1, c, `${P.stairs}[half=top,facing=${face(1)}]`));
-            parts.push(box(a + 1, y - 1, c, a + 1, y - 1, c, `${P.stairs}[half=top,facing=${face(-1)}]`));
-            parts.push(box(a, y + 1, c, a, y + 1, c, P.post));
-            parts.push(box(a, y + 2, c, a, y + 2, c, P.light));
+            const near = piers.reduce((best, p) => (best === null || Math.abs(a - p) < Math.abs(a - best) ? p : best), null);
+            const d = Math.abs(a - near);
+            if (d === 1) parts.push(box(a, y - 1, c, a, y - 1, c, `${P.arch}[half=top,facing=${face(near > a ? 1 : -1)}]`, { replace: true }));
+            else if (d === 2) parts.push(box(a, y - 1, c, a, y - 1, c, P.under, { replace: true }));
         }
     }
-    // Gateway at each end: two towers on the edges, a beam over the walkway, slab cap and lights.
-    for (const a of [a0, a1]) {
+    // 5) Gateway at each end: two-deep tower pairs on the edges, a log beam with a slab roof over the walkway,
+    //    wall trim and a light on top of the outer tower columns.
+    for (const end of [a0, a1]) {
+        const outer = end, inner = end === a0 ? a0 + 1 : a1 - 1;
         for (const c of [c0 - h, c0 + h]) {
-            parts.push({ pillar: at(a, y - 1, c), block: P.tower });
-            parts.push(box(a, y + 1, c, a, y + 4, c, P.tower, { replace: true }));
-            parts.push(box(a, y + 5, c, a, y + 5, c, P.towerTrim));
-            parts.push(box(a, y + 6, c, a, y + 6, c, P.light));
+            parts.push({ pillar: at(outer, y - 1, c), block: P.tower });
+            parts.push({ pillar: at(inner, y - 1, c), block: P.tower });
+            parts.push(box(outer, y + 1, c, outer, y + 4, c, P.tower, { replace: true }));
+            parts.push(box(inner, y + 1, c, inner, y + 3, c, P.tower, { replace: true }));
+            parts.push(box(inner, y + 4, c, inner, y + 4, c, P.towerTrim));
+            parts.push(box(outer, y + 5, c, outer, y + 5, c, P.towerTrim));
+            parts.push(box(outer, y + 6, c, outer, y + 6, c, P.light));
         }
-        parts.push(box(a, y + 4, c0 - h + 1, a, y + 4, c0 + h - 1, P.post));
-        parts.push(box(a, y + 5, c0 - h + 1, a, y + 5, c0 + h - 1, P.slab));
+        parts.push(box(outer, y + 4, c0 - h + 1, outer, y + 4, c0 + h - 1, P.post));
+        parts.push(box(outer, y + 5, c0 - h + 1, outer, y + 5, c0 + h - 1, P.slab));
     }
     return parts;
 }

@@ -53,7 +53,7 @@ export class BuildBlueprintTool extends BaseTool {
 }
 
 const palette = new CommandProperty("palette",
-    'Optional block choices: {"deck":"spruce_planks","edge":"stripped_spruce_log","pillar":"cobblestone","railing":"spruce_fence","post":"spruce_log","light":"torch","stairs":"spruce_stairs","slab":"spruce_slab","tower":"cobblestone","towerTrim":"cobblestone_wall"}. Use "lantern" for light if you have iron.',
+    'Optional block choices overriding the style: {"deck":"spruce_planks","edge":"stripped_spruce_log","inlay":"spruce_log","pillar":"stone_bricks","arch":"stone_brick_stairs","under":"stone_brick_slab","railing":"spruce_fence","post":"spruce_log","light":"torch","slab":"spruce_slab","tower":"stone_bricks","towerTrim":"stone_brick_wall"}. Use "lantern" for light if you have iron.',
     "object", false);
 palette.schema = { additionalProperties: { type: 'string' } };
 const point = what => { const p = new CommandProperty(what, `${what === 'from' ? 'First' : 'Second'} deck end point [x,y,z] on solid ground (same y for both).`, "array", true); p.schema = { items: { type: 'integer' } }; return p; };
@@ -68,16 +68,17 @@ export class DesignStructureTool extends BaseTool {
                 new CommandProperty("name", "Blueprint name to save it as.", "string", true),
                 point('from'), point('to'),
                 new CommandProperty("width", "Deck width, odd, 3-9 (default 5).", "integer", false),
-                new CommandProperty("spacing", "Blocks between pillars (default 5).", "integer", false),
-                palette
+                new CommandProperty("spacing", "Blocks between pillars (4-10, default 5).", "integer", false),
+                palette,
+                new CommandProperty("style", "Style preset: classic (spruce + stone bricks + torches; default, everything auto-gatherable), rustic (oak + cobblestone), royal (dark oak + deepslate bricks + lanterns).", "string", false)
             ],
             false
         );
     }
 
-    async execute(agent, type, name, from, to, width = 5, spacing = 5, pal = {}) {
+    async execute(agent, type, name, from, to, width = 5, spacing = 5, pal = {}, style = 'classic') {
         try {
-            return designStructure(agent.bot, agent.name, type, name, { from, to, width, spacing, palette: pal || {} });
+            return designStructure(agent.bot, agent.name, type, name, { from, to, width, spacing, palette: pal || {}, style: style || 'classic' });
         } catch (error) {
             return `designStructure failed: ${error.message}`;
         }
