@@ -212,18 +212,27 @@ export class Agent {
         if (!drop || !p) return null;
         const [dx, dy, dz] = drop;
         const dist = Math.hypot(p.x - dx, p.z - dz);
-        const estSec = Math.ceil((dist * 1.4) / 4.5);   // walk with detours
+        const dropDy = Math.abs(p.y - dy);
+        // A drop 50 blocks below the base is not "5 blocks away": the walk is a winding cave, not a straight line.
+        const estSec = Math.ceil((Math.hypot(dist, dropDy) * (dropDy > 8 ? 2.2 : 1.4)) / 4.5);
         const gearSec = 20;                              // grab a weapon, shield and food from the base chest
         const remaining = 285;                          // drops vanish 5 min after death; this message is 5 s in
         const killer = String(deathMessage || '');
-        const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper/i);
+        const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper|skeleton|stray|bogged/i);
         const t = this.bot.time?.timeOfDay ?? 0;
         const night = t >= 12500 && t <= 23000;
         // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. Night and a
         // dangerous killer are cautions, not vetoes.
         const worthwhile = estSec + gearSec + 15 <= remaining;
+        if (!sameSpot && worthwhile) this._lastRecoveryAttempt = { pos: drop.slice(), at: Date.now() };
         const cautions = [];
+        if (dropDy > 8) cautions.push(`the spot is ${Math.round(dropDy)} blocks ${dy < p.y ? 'below' : 'above'} you (a cave or cliff, mobs inside) - go in armed and lit, and turn back if it is too dangerous`);
         if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
+        // Died again at (about) the same spot while trying to get the last drop: that spot is lethal - don't
+        // feed it another life. (Skips the 3x death loop seen at 20:50-20:53.)
+        const prev = this._lastRecoveryAttempt;
+        const sameSpot = prev && Date.now() - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 12 && Math.abs(prev.pos[1] - dy) < 12;
+        if (sameSpot) reasons.push('you already died once going back for that spot - do not run back into it');
         // Night is not a reason to give up: the bot respawns next to its bed, and sleeping skips the night in a
         // few seconds of real time while the 5-minute drop clock only advances in real time.
         const sleepFirst = night ? 'It is night and you respawn right by your bed: sleep first (goToBed) - morning comes in seconds and the drop clock barely moves. ' : '';
