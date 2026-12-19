@@ -59,12 +59,25 @@ export async function craftRecipe(bot, itemName, num=1) {
         return false;
     }
 
+    // mineflayer's own requirement check sometimes says "no resources" for ingredients we clearly hold
+    // (oak_log x3 in the inventory while crafting oak_planks). Fall back to its no-requirement recipe list
+    // and check the ingredients ourselves against the same inventory counts the inventory tool shows.
+    const findRecipes = (tableArg) => {
+        let r = bot.recipesFor(mc.getItemId(itemName), null, 1, tableArg);
+        if (r && r.length) return r;
+        try {
+            const inv = world.getInventoryCounts(bot);
+            const all = bot.recipesAll ? (bot.recipesAll(mc.getItemId(itemName), null, tableArg === null ? null : true) || []) : [];
+            return all.filter(rec => (rec.delta || []).every(d => d.count >= 0 || (inv[mc.getItemName(d.id)] || 0) + d.count >= 0));
+        } catch { return r || []; }
+    };
+
     // get recipes that don't require a crafting table
-    let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
+    let recipes = findRecipes(null);
     let craftingTable = null;
     const craftingTableRange = 16;
     placeTable: if (!recipes || recipes.length === 0) {
-        recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
+        recipes = findRecipes(true);
         if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
 
         // Look for crafting table
@@ -89,7 +102,7 @@ export async function craftRecipe(bot, itemName, num=1) {
                     log(bot, `Could not find the crafting table placed for ${itemName}.`);
                     return false;
                 }
-                recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
+                recipes = findRecipes(craftingTable);
                 placedTable = true;
             }
             else {
@@ -98,7 +111,7 @@ export async function craftRecipe(bot, itemName, num=1) {
             }
         }
         else {
-            recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
+            recipes = findRecipes(craftingTable);
         }
     }
     // From here on, a table we placed (from the bot's own inventory) must always be taken back - also when
