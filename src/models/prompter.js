@@ -1,4 +1,4 @@
-import { readFileSync, mkdirSync, writeFileSync} from 'fs';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync} from 'fs';
 import { Examples } from '../utils/examples.js';
 import { getCommandDocs } from '../agent/commands/index.js';
 import { SkillLibrary } from "../agent/library/skill_library.js";
@@ -283,6 +283,23 @@ export class Prompter {
             prompt = prompt.replaceAll('$EXAMPLES', await examples.createExampleMessage(messages));
         if (prompt.includes('$MEMORY'))
             prompt = prompt.replaceAll('$MEMORY', this.agent.history.memory);
+        if (prompt.includes('$SAVED_BLUEPRINTS')) {
+            // The blueprints saved by saveBlueprint/designStructure: a restart or a memory summary loses their
+            // names, and then the bot designs the same bridge again from scratch instead of building the one
+            // it already planned. Listing them in every request keeps the name, bounds and description in view.
+            let text = '';
+            try {
+                const dir = `./bots/${this.agent.name}/blueprints`;
+                for (const f of readdirSync(dir).filter(f => f.endsWith('.json'))) {
+                    try {
+                        const b = JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'));
+                        const bounds = Array.isArray(b.bounds) ? b.bounds.join(',') : '?';
+                        text += `- ${b.name || f.replace(/\.json$/, '')}: bounds ${bounds}${b.description ? ` - ${String(b.description).slice(0, 160)}` : ''}\n`;
+                    } catch {}
+                }
+            } catch {}
+            prompt = prompt.replaceAll('$SAVED_BLUEPRINTS', text ? text.trim() : '(no saved blueprints yet)');
+        }
         if (prompt.includes('$WORLD_NOTES')) {
             let notes = '';
             try { notes = readFileSync(`./bots/${this.agent.name}/world_notes.md`, 'utf8').trim(); } catch {}
