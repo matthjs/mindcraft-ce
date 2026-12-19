@@ -1,6 +1,6 @@
 import { History } from './history.js';
 import { trace, setTraceBot } from '../utils/trace.js';
-import { readFileSync } from 'fs';
+import { readFileSync, writeFileSync } from 'fs';
 import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
@@ -264,6 +264,17 @@ export class Agent {
             if (!rec) recovery = 'Your dropped items lie where you died and vanish 5 minutes after death.';
             else if (rec.worthwhile) {
                 recovery = `${rec.sleepFirst}Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. Grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
+                // Getting the drops back beats any other job (an older owner order, the bridge, mining): pin it
+                // at the top of the plan and cut the running action short, exactly like a new owner order.
+                try {
+                    const file = `./bots/${this.name}/plan.md`;
+                    let plan = '';
+                    try { plan = readFileSync(file, 'utf8'); } catch {}
+                    const line = `[ ] GET YOUR DROPS BACK NOW (TOP PRIORITY - before anything else, they vanish 5 minutes after death): goToRememberedPlace last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}) - grabbing a sword/shield/food from the base chest on the way is fine if it is quick${rec.sleepFirst ? '; at night sleep first at the bed right here, then go at once' : ''}.`;
+                    plan = plan.split('\n').filter(l => !l.startsWith('[ ] GET YOUR DROPS BACK')).join('\n').trim();
+                    writeFileSync(file, line + '\n' + plan);
+                    if (this.actions?.executing && !this.bot?.isSleeping) Promise.resolve(this.actions.stop()).catch(() => {});
+                } catch {}
             } else {
                 this.memory_bank.forgetPlace?.('last_death_position');
                 recovery = `Your dropped items at (${rec.drop.map(v => Math.round(v)).join(', ')}) cannot be reached in time (${rec.reasons.join('; ')}). Skip them - gear up at the base instead (chest, farm) and carry on.`;
