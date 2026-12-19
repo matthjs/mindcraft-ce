@@ -137,7 +137,11 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
     writeFileSync(path, JSON.stringify(st));
     const end = cells[st.done], next = cells[Math.min(total, st.done + 1)];
     const where = `(${end.x},${end.y},${end.z})`;
+    const perStep = width * height;
+    const picks = bot.inventory.items().filter(i => i.name.endsWith('_pickaxe'));
+    const usesLeft = picks.reduce((n, i) => n + Math.max(0, (i.maxDurability || 0) - (i.durabilityUsed || 0)), 0);
+    const toolLine = `The rest is about ${(total - st.done) * perStep} blocks of stone (${perStep} per step). Pickaxes now: ${picks.length ? picks.map(i => `${i.name} x${i.count}`).join(', ') + ` (~${usesLeft} blocks of use left)` : 'NONE'}. One stone pickaxe lasts 131 blocks (about ${Math.max(1, Math.floor(131 / perStep))} steps of this tunnel), an iron one 251 (about ${Math.max(1, Math.floor(251 / perStep))} steps).`;
     const info = `${total} blocks long (straight along ${firstAxis} first, then the other axis; ${width} wide), ${carved} blocks carved, ${torches} torches placed, torches left: ${countItem(bot, 'torch')}`;
     if (st.done >= total) return `digTunnel "${name}" COMPLETE: ${total} blocks long, from (${from.join(',')}) to (${to.join(',')}), ${width} wide and ${height} high floor-to-ceiling +1. ${info}${note ? ' ' + note : ''} Walk it end to end (or observeFrom) to check it, then update the plan.`;
-    return `digTunnel "${name}": ${st.done}/${total} done, tunnel face now at ${where}, next step at (${next.x},${next.y},${next.z}). ${info}.${note ? ' ' + note : ''} Call digTunnel again with the same arguments to continue.`;
+    return `digTunnel "${name}": ${st.done}/${total} done, tunnel face now at ${where}, next step at (${next.x},${next.y},${next.z}). ${info}.${note ? ' ' + note : ''} ${toolLine} Call digTunnel again with the same arguments to continue.`;
 }
