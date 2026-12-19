@@ -15,6 +15,13 @@ const GROUND = new Set(['dirt', 'grass_block', 'podzol', 'coarse_dirt', 'rooted_
 const KEY = p => `${p.x},${p.y},${p.z}`;
 const NB6 = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 
+const open = b => !b || b.boundingBox !== 'block'; // air, water, plants, torches...
+function exposed(bot, b) {
+    let air = 0;
+    for (const [dx, dy, dz] of NB6) if (open(bot.blockAt(b.position.offset(dx, dy, dz)))) air++;
+    return air >= 2 || open(bot.blockAt(b.position.offset(0, -1, 0)));
+}
+
 function cluster(cells, keyFn) {
     const seen = new Set(); const out = [];
     for (const [k, b] of cells) {
@@ -53,8 +60,11 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
         const b = bot.blockAt(new Vec3(x, y, z));
         if (!b) { unloaded++; continue; }
         if ((LITTER.has(b.name) || isLog(b)) && isProtected(b.position)) continue;
-        if (LITTER.has(b.name)) cells.set(KEY(b.position), b);
-        else if (isLog(b)) logCells.set(KEY(b.position), b);
+        if (LITTER.has(b.name)) {
+            // Only blocks that stand out of the terrain: natural dirt/cobblestone underground or under grass
+            // (surrounded by solid blocks) is not litter. Litter is exposed to air on 2+ sides or floating.
+            if (exposed(bot, b)) cells.set(KEY(b.position), b);
+        } else if (isLog(b)) logCells.set(KEY(b.position), b);
     }
 
     // Loose cobblestone/dirt clusters.
