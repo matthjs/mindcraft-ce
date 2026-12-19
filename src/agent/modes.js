@@ -2,6 +2,7 @@ import * as skills from './library/skills.js';
 import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
+import { withinBaseBuffer } from '../utils/protected_areas.js';
 import convoManager from './conversation.js';
 
 // What modes say goes to game chat at most once every 2 seconds, and the same line at most once every
@@ -174,7 +175,7 @@ const modes_list = [
         on: true,
         active: false,
         update: async function (agent) {
-            const huntable = world.getNearestEntityWhere(agent.bot, entity => mc.isHuntable(entity), 8);
+            const huntable = world.getNearestEntityWhere(agent.bot, entity => mc.isHuntable(entity) && !withinBaseBuffer(entity.position), 8);
             if (huntable && await world.isClearPath(agent.bot, huntable)) {
                 execute(this, agent, async () => {
                     say(agent, `Hunting ${huntable.name}!`);

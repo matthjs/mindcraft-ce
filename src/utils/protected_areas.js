@@ -18,6 +18,18 @@ export function isProtected(pos) {
     return null;
 }
 
+// The 24-block belt around a protected area: kept natural (no trees cut, no digging, no building) and the
+// base's livestock lives there - never killed for food.
+export function withinBaseBuffer(pos, margin = 24) {
+    if (!pos) return null;
+    for (const a of settings.protected_areas ?? []) {
+        if (pos.x >= Math.min(a.x1, a.x2) - margin && pos.x <= Math.max(a.x1, a.x2) + margin &&
+            pos.y >= Math.min(a.y1, a.y2) - margin && pos.y <= Math.max(a.y1, a.y2) + margin &&
+            pos.z >= Math.min(a.z1, a.z2) - margin && pos.z <= Math.max(a.z1, a.z2) + margin) return a;
+    }
+    return null;
+}
+
 // Harvesting ripe crops is normal farm use, not breaking the base - except next to villagers (breeder food).
 const CROPS = { wheat: 7, carrots: 7, potatoes: 7, beetroots: 3, melon: null, pumpkin: null, sweet_berry_bush: 2, cocoa: 2 };
 export function isHarvestable(bot, block) {

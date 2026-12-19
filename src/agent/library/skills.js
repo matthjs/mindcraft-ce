@@ -5,6 +5,7 @@ import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
+import { withinBaseBuffer } from '../../utils/protected_areas.js';
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -402,6 +403,11 @@ export async function attackEntity(bot, entity, kill=true) {
      * await skills.attackEntity(bot, entity);
      **/
 
+    // The base's animals (sheep, cows, pigs, chickens...) are livestock, not food: never kill them.
+    if (mc.isHuntable(entity) && withinBaseBuffer(entity.position)) {
+        log(bot, `Refused: ${entity.name} near the base is one of the base's animals - never kill animals at the base for food. Eat from the base farm, or hunt wild animals far from the base (20+ blocks past the base zone).`);
+        return false;
+    }
     let pos = entity.position;
     await equipHighestAttack(bot)
 
