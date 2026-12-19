@@ -6,7 +6,7 @@ export class CleanupLitterTool extends BaseTool {
     constructor() {
         super(
             "cleanupLitter",
-            "Survey or remove loose cobblestone/dirt pillars and bridges the pathfinder left behind, inside a box. dryRun true (default) only lists the clusters found (with sizes and coordinates) - nothing is broken. dryRun false removes them top-down, a limited number of blocks per call (call again to continue). Never touches the protected base. Use it when an owner asks to clean up litter; always report the dry run first and only remove what the owner approved.",
+            "Survey or remove litter inside a box: loose cobblestone/dirt pillars and bridges the pathfinder left behind, AND floating logs (the top of a half-cut tree: a log group with no ground under its lowest block). Standing trees are never listed. dryRun true (default) only lists the clusters found (with sizes and coordinates) - nothing is broken. dryRun false removes them top-down, a limited number of blocks per call (call again to continue). Never touches the protected base. Use it when an owner asks to clean up litter; always report the dry run first and only remove what the owner approved.",
             [
                 new CommandProperty("x1", "Box corner 1 X.", "integer", true),
                 new CommandProperty("y1", "Box corner 1 Y.", "integer", true),

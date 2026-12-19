@@ -3,89 +3,109 @@ import { assertActionOwner } from '../action_context.js';
 import { log, breakBlockAt, pickupNearbyItems } from './skills.js';
 import { isProtected } from '../../utils/protected_areas.js';
 
-// Clean up scattered scaffolding the pathfinder left behind: loose cobblestone / dirt pillars and bridges.
-// Dry run by default: it only lists the clusters it finds (so an owner can approve them first). With
-// dryRun: false it breaks the clusters in the box top-down, a capped number per call (resumable: scan again
-// to continue). Never touches the protected base (those blocks cannot be broken anyway).
+// Clean up litter left by the bot, dry run by default (it only lists what it finds, so an owner can approve
+// first). Litter is:
+//   - loose cobblestone / dirt (the pathfinder's scaffolding blocks: pillars, little bridges);
+//   - floating logs: the top of a half-cut tree - a group of logs with no ground under its lowest block.
+// With dryRun: false it breaks the clusters in the box top-down, a capped number per call (resumable).
+// Standing trees (logs on dirt), the protected base and real builds are never touched (those are not listed).
 const LITTER = new Set(['cobblestone', 'dirt']);
+const isLog = b => !!b && /(_log|_stem)$/.test(b.name);
+const GROUND = new Set(['dirt', 'grass_block', 'podzol', 'coarse_dirt', 'rooted_dirt', 'mud', 'mycelium', 'moss_block', 'snow_block', 'sand', 'red_sand', 'gravel', 'stone', 'granite', 'diorite', 'andesite', 'tuff']);
 const KEY = p => `${p.x},${p.y},${p.z}`;
+const NB6 = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 
-export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
-    const out = (msg) => { log(bot, msg); return msg; };
-    assertActionOwner(bot);
-    const r = await cleanupLitterInner(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters });
-    return out(r);
+function cluster(cells, keyFn) {
+    const seen = new Set(); const out = [];
+    for (const [k, b] of cells) {
+        if (seen.has(k)) continue;
+        const stack = [b]; const members = []; seen.add(k);
+        while (stack.length) {
+            const c = stack.pop(); members.push(c);
+            for (const [dx, dy, dz] of NB6) {
+                const nk = keyFn(c.position.offset(dx, dy, dz));
+                if (!cells.has(nk) || seen.has(nk)) continue;
+                seen.add(nk); stack.push(cells.get(nk));
+            }
+        }
+        out.push(members);
+    }
+    return out;
 }
 
-async function cleanupLitterInner(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
+export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
     assertActionOwner(bot);
+    const msg = await run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters });
+    log(bot, msg);
+    return msg;
+}
+
+async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters }) {
     const minX = Math.floor(Math.min(x1, x2)), maxX = Math.floor(Math.max(x1, x2));
     const minY = Math.floor(Math.min(y1, y2)), maxY = Math.floor(Math.max(y1, y2));
     const minZ = Math.floor(Math.min(z1, z2)), maxZ = Math.floor(Math.max(z1, z2));
     const volume = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
     if (volume > 1500000) return `cleanupLitter: box is too big (${volume} cells); keep it under 1500000 (e.g. 110x85x120).`;
 
-    // Scan: collect loose cobblestone/dirt cells.
-    const cells = new Map();
+    const cells = new Map(); const logCells = new Map();
     let unloaded = 0;
     for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) for (let y = minY; y <= maxY; y++) {
         const b = bot.blockAt(new Vec3(x, y, z));
         if (!b) { unloaded++; continue; }
-        if (!LITTER.has(b.name)) continue;
-        if (isProtected(b.position)) continue;
-        cells.set(KEY(b.position), b);
+        if ((LITTER.has(b.name) || isLog(b)) && isProtected(b.position)) continue;
+        if (LITTER.has(b.name)) cells.set(KEY(b.position), b);
+        else if (isLog(b)) logCells.set(KEY(b.position), b);
     }
-    if (!cells.size) return `cleanupLitter: no loose cobblestone or dirt found in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}.`;
 
-    // Group into 6-connected clusters.
-    const seen = new Set(); const clusters = [];
-    for (const [k, b] of cells) {
-        if (seen.has(k)) continue;
-        const stack = [b]; const members = [];
-        seen.add(k);
-        while (stack.length) {
-            const c = stack.pop();
-            members.push(c);
-            for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
-                const p = c.position.offset(dx, dy, dz);
-                const nk = KEY(p);
-                if (!cells.has(nk) || seen.has(nk)) continue;
-                seen.add(nk); stack.push(cells.get(nk));
-            }
-        }
-        clusters.push(members);
+    // Loose cobblestone/dirt clusters.
+    const clusters = cluster(cells, KEY).map(members => ({ kind: 'scaffold', members }));
+    // Floating log groups = half-cut trees: a group of logs whose lowest block has no ground under it.
+    for (const members of cluster(logCells, KEY)) {
+        const lowest = members.reduce((a, b) => (b.position.y < a.position.y ? b : a));
+        const below = bot.blockAt(lowest.position.offset(0, -1, 0));
+        if (below && GROUND.has(below.name)) continue; // a standing tree (or a stump on ground): not litter
+        if (below && isLog(below)) continue;           // connected to a grounded part (same-cluster check would catch it)
+        clusters.push({ kind: 'logs', members });
     }
-    clusters.sort((a, b) => b.length - a.length);
-    const describe = (members, i) => {
-        const xs = members.map(m => m.position.x), ys = members.map(m => m.position.y), zs = members.map(m => m.position.z);
-        const names = [...new Set(members.map(m => m.name))].join('/');
-        let floating = 0;
-        for (const m of members) { const below = bot.blockAt(m.position.offset(0, -1, 0)); if (!below || !below.boundingBox || below.boundingBox !== 'block') floating++; }
+
+    if (!clusters.length) {
+        return `cleanupLitter: nothing to clean in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}: no loose cobblestone/dirt and no floating logs (half-cut trees).`;
+    }
+    clusters.sort((a, b) => b.members.length - a.members.length);
+
+    const describe = (c, i) => {
+        const ms = c.members;
+        const xs = ms.map(m => m.position.x), ys = ms.map(m => m.position.y), zs = ms.map(m => m.position.z);
+        const names = [...new Set(ms.map(m => m.name))].join('/');
         const box = `${Math.min(...xs)}..${Math.max(...xs)}, ${Math.min(...ys)}..${Math.max(...ys)}, ${Math.min(...zs)}..${Math.max(...zs)}`;
-        return `${i + 1}. ${names} x${members.length} in box (${box})${floating === members.length ? ', all floating' : floating ? `, ${floating} floating` : ', on the ground'}`;
+        if (c.kind === 'logs') return `${i + 1}. FLOATING LOGS (half-cut tree) ${names} x${ms.length} in box (${box})`;
+        let floating = 0;
+        for (const m of ms) { const below = bot.blockAt(m.position.offset(0, -1, 0)); if (!below || below.boundingBox !== 'block') floating++; }
+        return `${i + 1}. ${names} x${ms.length} in box (${box})${floating === ms.length ? ', all floating' : floating ? `, ${floating} floating` : ', on the ground'}`;
     };
 
     if (dryRun) {
-        const total = clusters.reduce((n, c) => n + c.length, 0);
+        const scaffold = clusters.filter(c => c.kind === 'scaffold'), logs = clusters.filter(c => c.kind === 'logs');
+        const nScaffold = scaffold.reduce((n, c) => n + c.members.length, 0);
+        const nLogs = logs.reduce((n, c) => n + c.members.length, 0);
         const lines = clusters.slice(0, maxClusters).map(describe).join('\n');
-        return `cleanupLitter DRY RUN (nothing broken) in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}: ${total} loose cobblestone/dirt blocks in ${clusters.length} cluster(s).\n${lines}${clusters.length > maxClusters ? `\n... and ${clusters.length - maxClusters} more.` : ''}\nAsk the owner which of these to remove (kinds, coordinates), then call cleanupLitter with dryRun false for an approved box.`;
+        return `cleanupLitter DRY RUN (nothing broken) in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}: ${nScaffold} loose cobblestone/dirt in ${scaffold.length} cluster(s), ${nLogs} floating logs (half-cut trees) in ${logs.length} cluster(s).\n${lines}${clusters.length > maxClusters ? `\n... and ${clusters.length - maxClusters} more.` : ''}\nAsk the owner which of these to remove, then call cleanupLitter with dryRun false for an approved box.`;
     }
 
-    // Removal: top-down, nearest cluster first, capped blocks per call.
-    let broken = 0; const left = [];
-    const order = clusters.slice().sort((a, b) => Math.min(...a.map(m => m.position.distanceTo(bot.entity.position))) - Math.min(...b.map(m => m.position.distanceTo(bot.entity.position))));
-    outer: for (const members of order) {
-        members.sort((a, b) => b.position.y - a.position.y);
-        for (const m of members) {
-            if (broken >= maxBlocks) { left.push(m); continue; }
+    let broken = 0; const near = p => p.distanceTo(bot.entity.position);
+    const order = clusters.slice().sort((a, b) => Math.min(...a.members.map(m => near(m.position))) - Math.min(...b.members.map(m => near(m.position))));
+    for (const c of order) {
+        const ms = c.members.slice().sort((a, b) => b.position.y - a.position.y); // top-down
+        for (const m of ms) {
+            if (broken >= maxBlocks) break;
             const cur = bot.blockAt(m.position);
-            if (!cur || !LITTER.has(cur.name)) continue;
+            if (!cur || !(LITTER.has(cur.name) || isLog(cur))) continue;
             try { if (await breakBlockAt(bot, m.position.x, m.position.y, m.position.z)) broken++; }
             catch (e) { log(bot, `cleanupLitter: could not break ${cur.name} at (${m.position.x},${m.position.y},${m.position.z}): ${e.message}`); }
         }
     }
     try { await pickupNearbyItems(bot); } catch {}
-    const leftCount = [...cells.values()].length - broken;
-    const note = leftCount > 0 ? ` ${leftCount} blocks remain in this box - call cleanupLitter again with the same box to continue.` : ' The box is clean.';
-    return `cleanupLitter: removed ${broken} loose cobblestone/dirt blocks (top-down) from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${note}`;
+    const total = clusters.reduce((n, c) => n + c.members.length, 0);
+    const left = total - broken;
+    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.'}`;
 }
