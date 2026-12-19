@@ -40,14 +40,14 @@ function cluster(cells, keyFn) {
     return out;
 }
 
-export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40 } = {}) {
+export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true, maxBlocks = 40, maxClusters = 40, maxMs = 240000 } = {}) {
     assertActionOwner(bot);
-    const msg = await run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters });
+    const msg = await run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters, maxMs });
     log(bot, msg);
     return msg;
 }
 
-async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters }) {
+async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters, maxMs = 240000 }) {
     const minX = Math.floor(Math.min(x1, x2)), maxX = Math.floor(Math.max(x1, x2));
     const minY = Math.floor(Math.min(y1, y2)), maxY = Math.floor(Math.max(y1, y2));
     const minZ = Math.floor(Math.min(z1, z2)), maxZ = Math.floor(Math.max(z1, z2));
@@ -102,20 +102,24 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
         return `cleanupLitter DRY RUN (nothing broken) in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}: ${nScaffold} loose cobblestone/dirt in ${scaffold.length} cluster(s), ${nLogs} floating logs (half-cut trees) in ${logs.length} cluster(s).\n${lines}${clusters.length > maxClusters ? `\n... and ${clusters.length - maxClusters} more.` : ''}\nAsk the owner which of these to remove, then call cleanupLitter with dryRun false for an approved box.`;
     }
 
-    let broken = 0; let replanted = 0; const noSapling = new Set();
+    let broken = 0; let replanted = 0; let unreachable = 0; const noSapling = new Set();
+    const deadline = Date.now() + maxMs; // hand-breaking cobble takes 10 s a block: stop in time to report
     const near = p => p.distanceTo(bot.entity.position);
     const order = clusters.slice().sort((a, b) => Math.min(...a.members.map(m => near(m.position))) - Math.min(...b.members.map(m => near(m.position))));
-    for (const c of order) {
+    let timedOut = false;
+    outer: for (const c of order) {
+        if (Date.now() > deadline) { timedOut = true; break; }
         const ms = c.members.slice().sort((a, b) => b.position.y - a.position.y); // top-down
         const lowest = c.members.reduce((a, b) => (b.position.y < a.position.y ? b : a));
         const logType = c.kind === 'logs' ? c.members[0].name : null;
         let brokeThis = 0;
         for (const m of ms) {
             if (broken >= maxBlocks) break;
+            if (Date.now() > deadline) { timedOut = true; break outer; }
             const cur = bot.blockAt(m.position);
             if (!cur || !(LITTER.has(cur.name) || isLog(cur))) continue;
-            try { if (await breakBlockAt(bot, m.position.x, m.position.y, m.position.z)) { broken++; brokeThis++; } }
-            catch (e) { log(bot, `cleanupLitter: could not break ${cur.name} at (${m.position.x},${m.position.y},${m.position.z}): ${e.message}`); }
+            try { if (await breakBlockAt(bot, m.position.x, m.position.y, m.position.z)) { broken++; brokeThis++; } else unreachable++; }
+            catch (e) { unreachable++; log(bot, `cleanupLitter: could not break ${cur.name} at (${m.position.x},${m.position.y},${m.position.z}): ${e.message}`); }
         }
         // A felled half-cut tree: put a sapling of the same species on the ground under it, where it stood.
         if (c.kind === 'logs' && brokeThis === c.members.length) {
@@ -140,5 +144,6 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
     try { await pickupNearbyItems(bot); } catch {}
     const total = clusters.reduce((n, c) => n + c.members.length, 0);
     const left = total - broken;
-    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${replanted ? ` Replanted ${replanted} sapling(s) under the felled half-cut trees.` : ''}${noSapling.size ? ` No sapling carried for: ${[...noSapling].join(', ')}.` : ''}${left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.'}`;
+    const why = timedOut ? ' Stopped at the time limit - call cleanupLitter again with the same box to continue.' : (left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.');
+    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${unreachable ? ` ${unreachable} block(s) could not be reached this pass (too high or blocked) - they stay in the list for the next call.` : ''}${replanted ? ` Replanted ${replanted} sapling(s) under the felled half-cut trees.` : ''}${noSapling.size ? ` No sapling carried for: ${[...noSapling].join(', ')}.` : ''}${why}`;
 }

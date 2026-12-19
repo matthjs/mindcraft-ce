@@ -22,6 +22,6 @@ export class CleanupLitterTool extends BaseTool {
 
     async execute(agent, x1, y1, z1, x2, y2, z2, dryRun = true, maxBlocks = 40) {
         return await agent.actions.runAction('action:cleanupLitter',
-            async () => { await cleanupLitter(agent.bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks }); }, { timeout: 6 });
+            async () => { await cleanupLitter(agent.bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxMs: 240000 }); }, { timeout: 5 });
     }
 }
