@@ -99,7 +99,7 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
                     if (!b || b.name === 'air' || isLiquid(b.name)) continue;
                     if (b.name === 'bedrock' || b.name === 'barrier') { unbreakable = `${b.name} at (${col.x},${y},${col.z})`; break; }
                     let ok = false, err = '';
-                    try { ok = await breakBlockAt(bot, col.x, y, col.z); } catch (e) { err = e.message; }
+                    try { ok = await breakBlockAt(bot, col.x, y, col.z, { noHand: true }); } catch (e) { err = e.message; }
                     if (ok) carved++;
                     else { failed++; if (err && !note) note = `STOPPED at (${col.x},${y},${col.z}): ${err}. Walk to the tunnel face or fix the tool, then call digTunnel again with the same arguments.`; }
                     if (failed > 2) break;

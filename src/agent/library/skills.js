@@ -661,7 +661,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
 }
 
 
-export async function breakBlockAt(bot, x, y, z) {
+export async function breakBlockAt(bot, x, y, z, { noHand = false } = {}) {
     assertActionOwner(bot);
     /**
      * Break the block at the given position. Will use the bot's equipped item.
@@ -697,8 +697,15 @@ export async function breakBlockAt(bot, x, y, z) {
             await bot.tool.equipForBlock(block);
             const itemId = bot.heldItem ? bot.heldItem.type : null
             if (!block.canHarvest(itemId)) {
-                log(bot, `Don't have right tools to break ${block.name}.`);
-                return false;
+                // No proper tool: a player can still punch most blocks out by hand - slowly, and they drop
+                // nothing. Worth it to escape or clear a spot; not worth it for obsidian-class blocks
+                // (minutes by hand) or bulk digging (bulk callers pass noHand).
+                const handMs = bot.digTime(block);
+                if (noHand || !(handMs <= 20000)) {
+                    log(bot, `Don't have right tools to break ${block.name}.`);
+                    return false;
+                }
+                log(bot, `No right tool for ${block.name} - breaking by hand (slow, drops nothing).`);
             }
         }
         await bot.dig(block, true);

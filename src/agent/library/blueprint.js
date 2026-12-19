@@ -160,7 +160,7 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
         try {
             if (c.name === 'air') {
                 work++;
-                if (await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z)) cleared++; else failed++;
+                if (await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true })) cleared++; else failed++;
                 continue;
             }
             const item = mc.placingItemName(c.name);
@@ -168,7 +168,7 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
             if (!isPassable(current.name)) {
                 if (!c.replace) { blocked++; continue; }
                 work++;
-                if (!(await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z))) { failed++; continue; }
+                if (!(await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true }))) { failed++; continue; }
             }
             work++;
             if (await placeBlock(bot, c.name, c.pos.x, c.pos.y, c.pos.z, 'bottom', false, c.props)) placed++; else failed++;
