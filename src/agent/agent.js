@@ -295,7 +295,13 @@ export class Agent {
                 // A question ("what is your current plan") is answered in text, not pinned as a job to do.
                 if (!looksLikeQuestion(message)) this.agentSystem?.ownerOrder?.(message);
                 // Only an owner's own message can lift the base protection (30 min), never the model.
-                if (/\bunlock base\b/i.test(message)) { setProtectionUnlocked(30 * 60 * 1000); console.log('[protect] base UNLOCKED by ' + username + ' for 30 min'); }
+                const unlock = message.match(/\bunlock base(?:\s+(\d+)\s*(m|min|mins|minutes?|h|hr|hrs|hours?)?)?/i);
+                if (unlock) {
+                    const n = unlock[1] ? Number(unlock[1]) : (settings.base_unlock_minutes ?? 30);
+                    const mins = Math.max(1, Math.min(24 * 60, /^h/i.test(unlock[2] || '') ? n * 60 : n));
+                    setProtectionUnlocked(mins * 60 * 1000);
+                    console.log(`[protect] base UNLOCKED by ${username} for ${mins} min`);
+                }
                 else if (/\block base\b/i.test(message)) { setProtectionUnlocked(0); console.log('[protect] base locked by ' + username); }
             }
             if (!fromDashboard && !whisper) {

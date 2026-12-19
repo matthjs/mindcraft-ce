@@ -128,6 +128,8 @@ const settings = {
     "protected_areas": [{ "name": "base", "x1": -350, "y1": 80, "z1": 295, "x2": -315, "y2": 130, "z2": 345 }],
     // In-game players whose private messages are orders (the owners). Everyone else only gets polite chat.
     "owners": ["Matthijs", "Banzai1943", "John_Cover"],
+    // Default length of "unlock base" (minutes). An owner can also say "unlock base 60" or "unlock base 2h".
+    "base_unlock_minutes": 30,
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,
