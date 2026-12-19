@@ -1,4 +1,5 @@
 import Vec3 from 'vec3';
+import pf from 'mineflayer-pathfinder';
 import { assertActionOwner } from '../action_context.js';
 import { log, breakBlockAt, placeBlock, pickupNearbyItems } from './skills.js';
 import { withinBaseBuffer } from '../../utils/protected_areas.js';
@@ -14,6 +15,21 @@ export const SAPLING = {
     cherry_log: 'cherry_sapling', pale_oak_log: 'pale_oak_sapling', crimson_stem: 'crimson_fungus', warped_stem: 'warped_fungus',
 };
 const keyOf = p => `${p.x},${p.y},${p.z}`;
+const dx0 = (a, b) => a.x === b.x && a.z === b.z;
+
+// Out-of-reach log: a plain GoalNear fails for a log high in the canopy or inside a pit. Try to get a line of
+// sight to it, else stand next to it (digging the way if needed), then look again.
+async function approachLog(bot, p) {
+    const close = () => bot.entity.position.distanceTo(p) <= 4.5;
+    if (close()) return true;
+    try { await bot.pathfinder.goto(new pf.goals.GoalLookAtBlock(p, bot.world, { reach: 4.0 })); } catch {}
+    if (close()) return true;
+    try {
+        await bot.pathfinder.goto(new pf.goals.GoalGetToBlock(p.x, p.y, p.z));
+        await bot.pathfinder.goto(new pf.goals.GoalLookAtBlock(p, bot.world, { reach: 4.0 }));
+    } catch {}
+    return close();
+}
 
 function nearestLog(bot) {
     const p = bot.entity.position;
@@ -61,33 +77,60 @@ export async function chopTree(bot, x = null, y = null, z = null) {
     const ordered = [...logs.values()].sort((a, b) => b.y - a.y || a.distanceTo(start.position) - b.distanceTo(start.position));
     let chopped = 0, failed = 0;
     log(bot, `chopTree: felling ${type} tree at (${start.position.x},${start.position.y},${start.position.z}): ${ordered.length} logs`);
-    for (const p of ordered) {
+    const tryBreak = async (p) => {
         const b = bot.blockAt(p);
-        if (!b || b.name !== type) continue; // already gone (fell)
-        try { if (await breakBlockAt(bot, p.x, p.y, p.z)) chopped++; else failed++; }
-        catch (e) { failed++; log(bot, `chopTree: could not break ${type} at (${p.x},${p.y},${p.z}): ${e.message}`); }
+        if (!b || b.name !== type) return true; // already gone (broke off / fell)
+        try {
+            if (bot.entity.position.distanceTo(p) > 4.5) {
+                try { bot.pathfinder.setMovements(new pf.Movements(bot)); } catch {}
+                await approachLog(bot, p);
+            }
+            return await breakBlockAt(bot, p.x, p.y, p.z);
+        } catch (e) { log(bot, `chopTree: could not reach ${type} at (${p.x},${p.y},${p.z}): ${e.message}`); return false; }
+    };
+    const remaining = [];
+    for (const p of ordered) {
+        if (bot.interrupt_code) break;
+        if (await tryBreak(p)) chopped++; else remaining.push(p);
     }
+    // Second pass for logs that were out of reach the first time (high in a canopy, inside a pit): walk (or
+    // dig) up to each one again before giving up on it.
+    for (const p of remaining) {
+        if (bot.interrupt_code) break;
+        if (await tryBreak(p)) chopped++;
+    }
+    failed = ordered.length - chopped;
     try { await pickupNearbyItems(bot); } catch {}
 
-    // Replant a sapling where the trunk stood.
+    // Replant the matching sapling where the trunk stood (same species only). Try the trunk's base first, then
+    // the ground cells right beside it (a placement can fail if the spot is blocked or the server refuses it).
     let replanted = '';
-    const bottom = [...logs.values()].sort((a, b) => a.y - b.y)[0];
-    const ground = bottom && bot.blockAt(new Vec3(bottom.x, bottom.y - 1, bottom.z));
     const sapling = SAPLING[type];
-    if (bottom) {
-        const here = bot.blockAt(bottom);
-        const carry = bot.inventory.items();
-        // The same species first; if we carry none of it, any sapling/fungus/propagule will do rather than
-        // leaving the spot bare.
-        const same = sapling && carry.some(i => i.name === sapling);
-        const other = carry.find(i => /(sapling|propagule|fungus)$/.test(i.name));
-        const pick = same ? sapling : (other ? other.name : null);
-        if (!ground || !isGround(ground)) replanted = ', no soil under the trunk to replant on';
-        else if (!pick) replanted = `, no sapling in the inventory to replant (carry ${sapling || 'a sapling'})`;
-        else if (here && !/air/.test(here.name)) replanted = `, could not replant: (${bottom.x},${bottom.y},${bottom.z}) is occupied by ${here.name}`;
+    const hasSapling = sapling && bot.inventory.items().some(i => i.name === sapling);
+    const byY = [...logs.values()].sort((a, b) => a.y - b.y);
+    if (!sapling) replanted = `, no sapling is known for ${type} - not replanted`;
+    else if (!hasSapling) replanted = `, no ${sapling} in the inventory - NOT replanted (carry ${sapling} and plant one where the trunk stood: (${byY[0].x},${byY[0].y},${byY[0].z}))`;
+    else {
+        const spots = [];
+        for (const p of byY) { // lowest log on soil first (a tree that grew from a pit has logs below the ground)
+            const below = bot.blockAt(new Vec3(p.x, p.y - 1, p.z));
+            if (isGround(below)) { spots.push(p); break; }
+        }
+        const base = spots[0] || byY[0];
+        for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const c = new Vec3(base.x + dx, base.y, base.z + dz);
+            const below = bot.blockAt(new Vec3(c.x, c.y - 1, c.z));
+            const here = bot.blockAt(c);
+            if (here && /air/.test(here.name) && isGround(below) && !spots.some(s => s.x === c.x && s.y === c.y && s.z === c.z)) spots.push(c);
+        }
+        if (!spots.length) replanted = `, no soil spot to replant the ${sapling} on`;
         else {
-            try { if (await placeBlock(bot, pick, bottom.x, bottom.y, bottom.z, 'bottom')) replanted = same ? `, replanted a ${pick} where the trunk stood` : `, replanted a ${pick} (no ${sapling} carried) where the trunk stood`; }
-            catch (e) { replanted = `, could not replant: ${e.message}`; }
+            for (const c of spots.slice(0, 5)) {
+                let ok = false;
+                try { ok = await placeBlock(bot, sapling, c.x, c.y, c.z, 'bottom'); } catch {}
+                if (ok) { replanted = `, replanted a ${sapling} at (${c.x},${c.y},${c.z})${dx0(c, base) ? ' where the trunk stood' : ' beside the old trunk'}`; break; }
+            }
+            if (!replanted) replanted = `, could not place the ${sapling} (tried ${Math.min(5, spots.length)} spot(s) around (${base.x},${base.y},${base.z})) - plant it by hand`;
         }
     }
     const left = ordered.length - chopped;

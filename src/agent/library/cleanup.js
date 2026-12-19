@@ -124,9 +124,8 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
         // A felled half-cut tree: put a sapling of the same species on the ground under it, where it stood.
         if (c.kind === 'logs' && brokeThis === c.members.length) {
             const sapling = SAPLING[logType];
-            const carry = bot.inventory.items();
-            const pick = sapling && carry.some(i => i.name === sapling) ? sapling : (carry.find(i => /(sapling|propagule|fungus)$/.test(i.name))?.name || null);
-            if (!pick) { noSapling.add(logType); continue; }
+            const pick = sapling && bot.inventory.items().some(i => i.name === sapling) ? sapling : null;
+            if (!pick) { noSapling.add(sapling || logType); continue; }
             let gy = null;
             for (let y = lowest.position.y - 1; y >= lowest.position.y - 24; y--) {
                 const g = bot.blockAt(new Vec3(lowest.position.x, y, lowest.position.z));
@@ -146,5 +145,5 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
     const total = clusters.reduce((n, c) => n + c.members.length, 0);
     const left = total - broken;
     const why = timedOut ? ' Stopped at the time limit - call cleanupLitter again with the same box to continue.' : (left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.');
-    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${unreachable ? ` ${unreachable} block(s) could not be reached this pass (too high or blocked) - they stay in the list for the next call.` : ''}${replanted ? ` Replanted ${replanted} sapling(s) under the felled half-cut trees.` : ''}${noSapling.size ? ` No sapling carried for: ${[...noSapling].join(', ')}.` : ''}${why}`;
+    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${unreachable ? ` ${unreachable} block(s) could not be reached this pass (too high or blocked) - they stay in the list for the next call.` : ''}${replanted ? ` Replanted ${replanted} sapling(s) under the felled half-cut trees.` : ''}${noSapling.size ? ` No matching sapling carried for: ${[...noSapling].join(', ')} - plant them by hand.` : ''}${why}`;
 }
