@@ -16,11 +16,13 @@ export class MemoryBank {
 		this.file = file;
 		this.memory = {}; // name -> [x, y, z]
 		this.info = {};   // name -> { note, found: { blockName: count } }
+		this.chests = {}; // "x,y,z" -> { at, items: { itemName: count } } (last seen contents)
 		try {
 			if (file && existsSync(file)) {
 				const j = JSON.parse(readFileSync(file, 'utf8'));
 				this.memory = j.places || {};
 				this.info = j.info || {};
+				this.chests = j.chests || {};
 			}
 		} catch {}
 	}
@@ -29,7 +31,7 @@ export class MemoryBank {
 		if (!this.file) return;
 		try {
 			mkdirSync(dirname(this.file), { recursive: true });
-			writeFileSync(this.file, JSON.stringify({ places: this.memory, info: this.info }, null, 1));
+			writeFileSync(this.file, JSON.stringify({ places: this.memory, info: this.info, chests: this.chests }, null, 1));
 		} catch {}
 	}
 
@@ -69,6 +71,25 @@ export class MemoryBank {
 		delete this.memory[name];
 		delete this.info[name];
 		this._save();
+	}
+
+	// The contents of a chest as last seen (viewChest / putInChest / takeFromChest): what was banked stays known
+	// instead of being gathered all over again. Kept small: top 16 item kinds, max 12 chests.
+	rememberChest(pos, itemCounts) {
+		if (!pos) return;
+		const items = Object.entries(itemCounts || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 16);
+		const key = `${Math.round(pos.x)},${Math.round(pos.y)},${Math.round(pos.z)}`;
+		this.chests[key] = { at: Date.now(), items: Object.fromEntries(items) };
+		const keys = Object.keys(this.chests);
+		if (keys.length > 12) {
+			const oldest = keys.sort((a, b) => (this.chests[a].at || 0) - (this.chests[b].at || 0)).slice(0, keys.length - 12);
+			for (const k of oldest) delete this.chests[k];
+		}
+		this._save();
+	}
+
+	chestList() {
+		return Object.entries(this.chests).map(([pos, c]) => ({ pos, at: c.at || 0, items: c.items || {} }));
 	}
 
 	notePlace(name, note) {

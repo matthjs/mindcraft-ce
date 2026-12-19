@@ -283,6 +283,19 @@ export class Prompter {
             prompt = prompt.replaceAll('$EXAMPLES', await examples.createExampleMessage(messages));
         if (prompt.includes('$MEMORY'))
             prompt = prompt.replaceAll('$MEMORY', this.agent.history.memory);
+        if (prompt.includes('$CHESTS')) {
+            // What the base chests last held, with the age of the observation: banked bridge materials are known
+            // to be in a chest instead of being gathered all over again.
+            let text = '';
+            try {
+                for (const c of this.agent.memory_bank?.chestList?.() || []) {
+                    const age = Math.round((Date.now() - c.at) / 60000);
+                    const items = Object.entries(c.items).map(([k, n]) => `${k} x${n}`).join(', ');
+                    text += `- chest (${c.pos})${age ? ` last seen ${age} min ago` : ' now'}: ${items || 'empty'}\n`;
+                }
+            } catch {}
+            prompt = prompt.replaceAll('$CHESTS', text ? text.trim() : '(no chest contents known yet - viewChest or putInChest to fill this in)');
+        }
         if (prompt.includes('$SAVED_PLACES')) {
             // Every saved place (base, quarries...) with its note and what has been dug near it, so the bot sees
             // where its collection spots are and what they yield without having to ask.

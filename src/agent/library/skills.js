@@ -1141,6 +1141,16 @@ export async function discard(bot, itemName, num=-1) {
 // The containers the chest skills use: chests, trapped chests and barrels all hold 27 stacks and open the same
 // way. Only chests were searched for, so a bot standing by a barrel said there was no chest nearby.
 const CHEST_BLOCKS = ['chest', 'trapped_chest', 'barrel'];
+// Remember what a chest holds, so banked materials (for the bridge, say) are known to be in the chest and not
+// gathered all over again. Shown to the bot as <chests>.
+function recordChest(bot, chest, container) {
+    try {
+        const counts = {};
+        for (const it of container.containerItems()) counts[it.name] = (counts[it.name] || 0) + it.count;
+        bot._agentRef?.agent?.memory_bank?.rememberChest?.(chest.position, counts);
+    } catch {}
+}
+
 function nearestChest(bot) {
     return world.getNearestBlocks(bot, CHEST_BLOCKS, 32, 1)[0] ?? null;
 }
@@ -1170,6 +1180,7 @@ export async function putInChest(bot, itemName, num=-1) {
     await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
     const chestContainer = await bot.openContainer(chest);
     await chestContainer.deposit(item.type, null, to_put);
+    recordChest(bot, chest, chestContainer);
     await chestContainer.close();
     log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
     return true;
@@ -1217,6 +1228,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
         remaining -= toTakeFromSlot;
     }
     
+    recordChest(bot, chest, chestContainer);
     await chestContainer.close();
     log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
     return totalTaken > 0;
@@ -1238,6 +1250,7 @@ export async function viewChest(bot) {
     }
     await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
     const chestContainer = await bot.openContainer(chest);
+    recordChest(bot, chest, chestContainer);
     let items = chestContainer.containerItems();
     if (items.length === 0) {
         log(bot, `The chest is empty.`);
