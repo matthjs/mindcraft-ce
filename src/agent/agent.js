@@ -212,18 +212,19 @@ export class Agent {
         if (!drop || !p) return null;
         const [dx, dy, dz] = drop;
         const dist = Math.hypot(p.x - dx, p.z - dz);
+        const estSec = Math.ceil((dist * 1.4) / 4.5);   // walk with detours
         const t = this.bot.time?.timeOfDay ?? 0;
-        const night = t > 11000; // dusk already: dark by the time it got there
+        // Night now, or will be by the time it gets there (20 s = a minute of game time roughly).
+        const night = (t >= 12500 && t <= 23000) || (t < 12500 && t + estSec * 20 > 12500);
         const killer = String(deathMessage || '');
         const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper/i);
-        const armed = (this.bot.inventory?.items?.() || []).some(i => /sword|axe|bow|crossbow|trident/.test(i.name));
-        const estSec = Math.ceil((dist * 1.4) / 4.5);   // walk with detours
         const remaining = 290;                          // drops vanish 5 min after death; this message is 5 s in
         const reasons = [];
         if (dist > 70) reasons.push(`${Math.round(dist)} blocks away`);
-        if (night) reasons.push('it is night or dusk');
+        if (night) reasons.push('it is night or night falls before you get there');
         if (foe) reasons.push(`killed by a ${foe[0].toLowerCase()}, which is probably still there`);
-        if (!armed) reasons.push('you respawned unarmed');
+        // (The bot respawns with an empty inventory - that is the normal case for every death, so it is not a
+        // reason to stay away; the night / killer / distance checks are the real risk.)
         if (estSec + 20 > remaining) reasons.push(`about ${remaining} s before the drops vanish and ~${estSec} s to walk there`);
         return { drop, dist: Math.round(dist), estSec, worthwhile: reasons.length === 0, reasons };
     }
