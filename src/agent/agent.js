@@ -224,9 +224,11 @@ export class Agent {
         const worthwhile = estSec + gearSec + 15 <= remaining;
         const cautions = [];
         if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
-        if (night) cautions.push('it is night - keep moving and do not hang around after picking up');
+        // Night is not a reason to give up: the bot respawns next to its bed, and sleeping skips the night in a
+        // few seconds of real time while the 5-minute drop clock only advances in real time.
+        const sleepFirst = night ? 'It is night and you respawn right by your bed: sleep first (goToBed) - morning comes in seconds and the drop clock barely moves. ' : '';
         const reasons = worthwhile ? cautions : [`${Math.round(dist)} blocks away: ~${estSec} s to walk there, but the drops vanish in about ${remaining} s`];
-        return { drop, dist: Math.round(dist), estSec, worthwhile, cautions, reasons };
+        return { drop, dist: Math.round(dist), estSec, worthwhile, cautions, reasons, sleepFirst };
     }
 
     _resumeAfterDeath(deathMessage) {
@@ -245,7 +247,7 @@ export class Agent {
             let recovery;
             if (!rec) recovery = 'Your dropped items lie where you died and vanish 5 minutes after death.';
             else if (rec.worthwhile) {
-                recovery = `Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. FIRST grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
+                recovery = `${rec.sleepFirst}Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. Grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
             } else {
                 this.memory_bank.forgetPlace?.('last_death_position');
                 recovery = `Your dropped items at (${rec.drop.map(v => Math.round(v)).join(', ')}) cannot be reached in time (${rec.reasons.join('; ')}). Skip them - gear up at the base instead (chest, farm) and carry on.`;
