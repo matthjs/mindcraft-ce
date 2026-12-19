@@ -6,9 +6,9 @@ import { withinBaseBuffer } from '../../utils/protected_areas.js';
 // Fell a whole tree: the model points at a log (or nothing for the nearest log), the code finds every log
 // connected to it (same block type, capped at 64) and breaks them from the top down - nothing is left
 // floating - then picks up the drops and replants a sapling of the same species on the ground below.
-const isLog = b => !!b && /(_log|_stem)$/.test(b.name);
-const isGround = b => !!b && ['dirt', 'grass_block', 'podzol', 'coarse_dirt', 'rooted_dirt', 'mud', 'mycelium', 'moss_block'].includes(b.name);
-const SAPLING = {
+export const isLog = b => !!b && /(_log|_stem)$/.test(b.name);
+export const isGround = b => !!b && ['dirt', 'grass_block', 'podzol', 'coarse_dirt', 'rooted_dirt', 'mud', 'mycelium', 'moss_block'].includes(b.name);
+export const SAPLING = {
     oak_log: 'oak_sapling', spruce_log: 'spruce_sapling', birch_log: 'birch_sapling', jungle_log: 'jungle_sapling',
     acacia_log: 'acacia_sapling', dark_oak_log: 'dark_oak_sapling', mangrove_log: 'mangrove_propagule',
     cherry_log: 'cherry_sapling', pale_oak_log: 'pale_oak_sapling', crimson_stem: 'crimson_fungus', warped_stem: 'warped_fungus',

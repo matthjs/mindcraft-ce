@@ -1,7 +1,8 @@
 import Vec3 from 'vec3';
 import { assertActionOwner } from '../action_context.js';
-import { log, breakBlockAt, pickupNearbyItems } from './skills.js';
+import { log, breakBlockAt, placeBlock, pickupNearbyItems } from './skills.js';
 import { isProtected } from '../../utils/protected_areas.js';
+import { SAPLING, isLog, isGround } from './choptree.js';
 
 // Clean up litter left by the bot, dry run by default (it only lists what it finds, so an owner can approve
 // first). Litter is:
@@ -10,7 +11,6 @@ import { isProtected } from '../../utils/protected_areas.js';
 // With dryRun: false it breaks the clusters in the box top-down, a capped number per call (resumable).
 // Standing trees (logs on dirt), the protected base and real builds are never touched (those are not listed).
 const LITTER = new Set(['cobblestone', 'dirt']);
-const isLog = b => !!b && /(_log|_stem)$/.test(b.name);
 const GROUND = new Set(['dirt', 'grass_block', 'podzol', 'coarse_dirt', 'rooted_dirt', 'mud', 'mycelium', 'moss_block', 'snow_block', 'sand', 'red_sand', 'gravel', 'stone', 'granite', 'diorite', 'andesite', 'tuff']);
 const KEY = p => `${p.x},${p.y},${p.z}`;
 const NB6 = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
@@ -102,20 +102,43 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
         return `cleanupLitter DRY RUN (nothing broken) in (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ})${unloaded ? ` (${unloaded} cells not loaded)` : ''}: ${nScaffold} loose cobblestone/dirt in ${scaffold.length} cluster(s), ${nLogs} floating logs (half-cut trees) in ${logs.length} cluster(s).\n${lines}${clusters.length > maxClusters ? `\n... and ${clusters.length - maxClusters} more.` : ''}\nAsk the owner which of these to remove, then call cleanupLitter with dryRun false for an approved box.`;
     }
 
-    let broken = 0; const near = p => p.distanceTo(bot.entity.position);
+    let broken = 0; let replanted = 0; const noSapling = new Set();
+    const near = p => p.distanceTo(bot.entity.position);
     const order = clusters.slice().sort((a, b) => Math.min(...a.members.map(m => near(m.position))) - Math.min(...b.members.map(m => near(m.position))));
     for (const c of order) {
         const ms = c.members.slice().sort((a, b) => b.position.y - a.position.y); // top-down
+        const lowest = c.members.reduce((a, b) => (b.position.y < a.position.y ? b : a));
+        const logType = c.kind === 'logs' ? c.members[0].name : null;
+        let brokeThis = 0;
         for (const m of ms) {
             if (broken >= maxBlocks) break;
             const cur = bot.blockAt(m.position);
             if (!cur || !(LITTER.has(cur.name) || isLog(cur))) continue;
-            try { if (await breakBlockAt(bot, m.position.x, m.position.y, m.position.z)) broken++; }
+            try { if (await breakBlockAt(bot, m.position.x, m.position.y, m.position.z)) { broken++; brokeThis++; } }
             catch (e) { log(bot, `cleanupLitter: could not break ${cur.name} at (${m.position.x},${m.position.y},${m.position.z}): ${e.message}`); }
+        }
+        // A felled half-cut tree: put a sapling of the same species on the ground under it, where it stood.
+        if (c.kind === 'logs' && brokeThis === c.members.length) {
+            const sapling = SAPLING[logType];
+            const has = sapling && bot.inventory.items().some(i => i.name === sapling);
+            if (!sapling || !has) { noSapling.add(logType); continue; }
+            let gy = null;
+            for (let y = lowest.position.y - 1; y >= lowest.position.y - 24; y--) {
+                const g = bot.blockAt(new Vec3(lowest.position.x, y, lowest.position.z));
+                if (!g) break;
+                if (isGround(g)) { gy = y; break; }
+                if (g.boundingBox === 'block' && !isGround(g) && y < lowest.position.y - 4) break; // solid rock: not soil
+            }
+            if (gy === null) continue;
+            const spot = new Vec3(lowest.position.x, gy + 1, lowest.position.z);
+            const at = bot.blockAt(spot);
+            if (at && /air/.test(at.name)) {
+                try { if (await placeBlock(bot, sapling, spot.x, spot.y, spot.z, 'bottom')) replanted++; } catch {}
+            }
         }
     }
     try { await pickupNearbyItems(bot); } catch {}
     const total = clusters.reduce((n, c) => n + c.members.length, 0);
     const left = total - broken;
-    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.'}`;
+    return `cleanupLitter: removed ${broken} of ${total} litter blocks (loose cobblestone/dirt and floating logs), top-down, from (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}).${broken ? ' Drops picked up (cobble without a pickaxe drops nothing).' : ''}${replanted ? ` Replanted ${replanted} sapling(s) under the felled half-cut trees.` : ''}${noSapling.size ? ` No sapling carried for: ${[...noSapling].join(', ')}.` : ''}${left > 0 ? ` ${left} remain - call cleanupLitter again with the same box to continue.` : ' The box is clean.'}`;
 }
