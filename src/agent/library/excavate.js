@@ -2,6 +2,7 @@ import Vec3 from 'vec3';
 import { assertActionOwner } from '../action_context.js';
 import { log, breakBlockAt, placeBlock, pickupNearbyItems } from './skills.js';
 import { inExcavation, isProtected } from '../../utils/protected_areas.js';
+import settings from '../settings.js';
 
 // Carve a big chamber (an enclosed cave) out of the rock: only blocks inside the box are broken - the rock
 // around it (roof, floor, walls) stays, so it remains a closed cave. Works in resumable batches; nearest
@@ -16,6 +17,17 @@ export async function excavateBox(bot, agentName, name, x1, y1, z1, x2, y2, z2, 
     const minZ = Math.floor(Math.min(z1, z2)), maxZ = Math.floor(Math.max(z1, z2));
     const volume = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
     if (volume > 8000) return `excavate: box too big (${volume} cells); keep it under 8000.`;
+    // Only a box the owners configured (settings.excavations) may be hollowed out: the tool cannot be pointed
+    // at the base or anywhere else by mistake - a wrong box is refused, not dug.
+    const allowed = (settings.excavations ?? []).some(e =>
+        minX >= Math.min(e.x1, e.x2) && maxX <= Math.max(e.x1, e.x2) &&
+        minY >= Math.min(e.y1, e.y2) && maxY <= Math.max(e.y1, e.y2) &&
+        minZ >= Math.min(e.z1, e.z2) && maxZ <= Math.max(e.z1, e.z2));
+    if (!allowed) {
+        const list = (settings.excavations ?? []).map(e => `${e.name} x ${Math.min(e.x1, e.x2)}..${Math.max(e.x1, e.x2)}, y ${Math.min(e.y1, e.y2)}..${Math.max(e.y1, e.y2)}, z ${Math.min(e.z1, e.z2)}..${Math.max(e.z1, e.z2)}`).join('; ');
+        const msg = `excavate: box (${minX},${minY},${minZ})..(${maxX},${maxY},${maxZ}) is not an approved excavation box - refused. Approved: ${list || '(none)'}.`;
+        log(bot, msg); return msg;
+    }
 
     const cells = [];
     let skipped = 0, protectedCells = 0;
