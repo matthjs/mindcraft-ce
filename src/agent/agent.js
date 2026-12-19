@@ -213,20 +213,20 @@ export class Agent {
         const [dx, dy, dz] = drop;
         const dist = Math.hypot(p.x - dx, p.z - dz);
         const estSec = Math.ceil((dist * 1.4) / 4.5);   // walk with detours
-        const t = this.bot.time?.timeOfDay ?? 0;
-        // Night now, or will be by the time it gets there (20 s = a minute of game time roughly).
-        const night = (t >= 12500 && t <= 23000) || (t < 12500 && t + estSec * 20 > 12500);
+        const gearSec = 20;                              // grab a weapon, shield and food from the base chest
+        const remaining = 285;                          // drops vanish 5 min after death; this message is 5 s in
         const killer = String(deathMessage || '');
         const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper/i);
-        const remaining = 290;                          // drops vanish 5 min after death; this message is 5 s in
-        const reasons = [];
-        if (dist > 70) reasons.push(`${Math.round(dist)} blocks away`);
-        if (night) reasons.push('it is night or night falls before you get there');
-        if (foe) reasons.push(`killed by a ${foe[0].toLowerCase()}, which is probably still there`);
-        // (The bot respawns with an empty inventory - that is the normal case for every death, so it is not a
-        // reason to stay away; the night / killer / distance checks are the real risk.)
-        if (estSec + 20 > remaining) reasons.push(`about ${remaining} s before the drops vanish and ~${estSec} s to walk there`);
-        return { drop, dist: Math.round(dist), estSec, worthwhile: reasons.length === 0, reasons };
+        const t = this.bot.time?.timeOfDay ?? 0;
+        const night = t >= 12500 && t <= 23000;
+        // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. Night and a
+        // dangerous killer are cautions, not vetoes.
+        const worthwhile = estSec + gearSec + 15 <= remaining;
+        const cautions = [];
+        if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
+        if (night) cautions.push('it is night - keep moving and do not hang around after picking up');
+        const reasons = worthwhile ? cautions : [`${Math.round(dist)} blocks away: ~${estSec} s to walk there, but the drops vanish in about ${remaining} s`];
+        return { drop, dist: Math.round(dist), estSec, worthwhile, cautions, reasons };
     }
 
     _resumeAfterDeath(deathMessage) {
@@ -245,10 +245,10 @@ export class Agent {
             let recovery;
             if (!rec) recovery = 'Your dropped items lie where you died and vanish 5 minutes after death.';
             else if (rec.worthwhile) {
-                recovery = `Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for - GO THERE NOW (goToRememberedPlace last_death_position; it picks the drops up on arrival), do not stop to fight or detour, then carry on with the job.`;
+                recovery = `Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for. FIRST grab minimal gear from the base chest (a sword or axe, shield, some food - 10-20 s), then GO IMMEDIATELY: goToRememberedPlace last_death_position (it picks the drops up on arrival). Do not detour and do not pick fights unless cornered.${rec.cautions.length ? ' Caution: ' + rec.cautions.join('; ') + '.' : ''}`;
             } else {
                 this.memory_bank.forgetPlace?.('last_death_position');
-                recovery = `Your dropped items at (${rec.drop.map(v => Math.round(v)).join(', ')}) are NOT worth recovering: ${rec.reasons.join('; ')}. Skip them - gear up at the base instead (chest, farm) and carry on.`;
+                recovery = `Your dropped items at (${rec.drop.map(v => Math.round(v)).join(', ')}) cannot be reached in time (${rec.reasons.join('; ')}). Skip them - gear up at the base instead (chest, farm) and carry on.`;
             }
             this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. ${recovery} Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
                 .catch(error => console.warn('Resume after death failed:', error.message));
