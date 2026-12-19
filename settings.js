@@ -199,6 +199,12 @@ const settings = {
 
     "log_all_prompts": false, // log ALL prompts to file
     "allow_sprinting": true, // true: sprint on paths the pathfinder simulated as safe (skipped when food is low, see protected_areas.js); false: always walk, much slower hunger drain
+    // Pathfinder cost while walking (mineflayer-pathfinder units: 1 walking step = 1). Placing a block costs
+    // place_cost, digging one costs (1 + 3*digTime/1000) * dig_cost. High values mean "walk a detour instead";
+    // they are the last resort when no clean walk exists. Raise place_cost if the bot still builds too much
+    // while walking, lower it if it refuses to cross gaps.
+    "place_cost": 40,
+    "dig_cost": 10,
     "trace_logging": true, // debug logs for analysis: bots/<name>/trace.jsonl (model steps, tool calls, messages, deaths) and bots/<name>/reasoning.log (thinking)
 };
 

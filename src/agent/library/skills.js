@@ -5,6 +5,7 @@ import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
+import { trace } from '../../utils/trace.js';
 import { withinBaseBuffer } from '../../utils/protected_areas.js';
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
@@ -1517,10 +1518,16 @@ async function goToGoalForReal(bot, goal) {
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
     }
-    nonDestructiveMovements.placeCost = 2;
-    nonDestructiveMovements.digCost = 10;
+    // Walking prefers a detour over changing the world: placing a block costs place_cost, digging dig_cost.
+    // The fallback (destructive) pass gets the same costs, so it only digs/places when there is no other way.
+    const placeCost = Number.isFinite(Number(settings.place_cost)) ? Number(settings.place_cost) : 40;
+    const digCost = Number.isFinite(Number(settings.dig_cost)) ? Number(settings.dig_cost) : 10;
+    nonDestructiveMovements.placeCost = placeCost;
+    nonDestructiveMovements.digCost = digCost;
 
     const destructiveMovements = new pf.Movements(bot);
+    destructiveMovements.placeCost = placeCost;
+    destructiveMovements.digCost = digCost;
     const stopsAt = walkStopCheck(bot);
     // Neither digs what goToPosition would stop it digging (walkStopsAt): the route goes round it instead.
     // Parkour and sprinting stay on as the game's and the base bot's default (sprinting also follows
@@ -1560,6 +1567,19 @@ async function goToGoalForReal(bot, goal) {
     const thinkTimeout = bot.pathfinder.thinkTimeout;
     bot.pathfinder.thinkTimeout = Math.max(thinkTimeout ?? 0, pathfind_timeout);
     bot.pathfinder.setMovements(final_movements);
+    // Record what the walk changes in the world (pathfinder digging / placing blocks) for tuning the costs.
+    const changed = { dug: [], placed: [] };
+    const onBlockUpdate = (oldBlock, newBlock) => {
+        try {
+            if (!oldBlock || !newBlock || !newBlock.position) return;
+            const wasOpen = /^(air|cave_air|void_air)$/.test(oldBlock.name) || /water|lava/.test(oldBlock.name);
+            const isOpen = /^(air|cave_air|void_air)$/.test(newBlock.name);
+            const p = newBlock.position;
+            if (wasOpen && !isOpen && newBlock.boundingBox === 'block') changed.placed.push(`${newBlock.name}@${p.x},${p.y},${p.z}`);
+            else if (!wasOpen && isOpen) changed.dug.push(`${oldBlock.name}@${p.x},${p.y},${p.z}`);
+        } catch {}
+    };
+    bot.on('blockUpdate', onBlockUpdate);
     try {
         await bot.pathfinder.goto(goal);
         clearInterval(doorCheckInterval);
@@ -1568,7 +1588,11 @@ async function goToGoalForReal(bot, goal) {
         clearInterval(doorCheckInterval);
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
-    } finally { bot.pathfinder.thinkTimeout = thinkTimeout; unregister(); }
+    } finally {
+        bot.removeListener('blockUpdate', onBlockUpdate);
+        if (changed.placed.length || changed.dug.length) trace('walk_changes', { goal: { x: Math.round(goal?.x), y: Math.round(goal?.y), z: Math.round(goal?.z) }, placed: changed.placed.slice(0, 20), dug: changed.dug.slice(0, 20) });
+        bot.pathfinder.thinkTimeout = thinkTimeout; unregister();
+    }
 }
 
 let _doorInterval = null;
