@@ -1,7 +1,7 @@
 import * as mc from '../../utils/mcdata.js';
 import * as world from './world.js';
 import { assertActionOwner } from '../action_context.js';
-import { log, collectBlockResult, craftRecipe, smeltItem } from './skills.js';
+import { log, collectBlockResult, craftRecipe, smeltItem, takeFromChest } from './skills.js';
 import { chopTree } from './choptree.js';
 
 // Deterministic material logistics: from "I need 40 spruce_stairs, 60 spruce_fence, 8 torch" to gathered raw
@@ -57,9 +57,30 @@ const nightSoon = bot => { const t = bot.time?.timeOfDay ?? 0; return t >= 11500
 
 export async function gatherMaterials(bot, needs) {
     assertActionOwner(bot);
-    const plan = resolveNeeds(needs, counts(bot));
     const report = [];
     const unknown = [];
+    // 0. Chests first: what is already banked in a chest nearby (from the chest memory: viewChest/putInChest/
+    // takeFromChest updates it) does not need gathering. Take what the job needs out of the chest, then work
+    // out the rest of the plan from what is now carried.
+    try {
+        const chests = bot._agentRef?.agent?.memory_bank?.chestList?.() || [];
+        const p = bot.entity.position;
+        const stock = {};
+        for (const c of chests) {
+            const [cx, , cz] = String(c.pos).split(',').map(Number);
+            if (!Number.isFinite(cx) || Math.hypot(cx - p.x, cz - p.z) > 48) continue; // only a chest close by
+            for (const [k, n] of Object.entries(c.items || {})) stock[k] = (stock[k] || 0) + n;
+        }
+        for (const [item, n] of Object.entries(needs || {})) {
+            const want = n - (counts(bot)[item] || 0);
+            if (want <= 0 || !(stock[item] > 0)) continue;
+            const take = Math.min(want, stock[item]);
+            try { if (await takeFromChest(bot, item, take)) report.push(`took ${take} ${item} from the chest`); }
+            catch (error) { assertActionOwner(bot); }
+            bot.output = '';
+        }
+    } catch (error) { assertActionOwner(bot); }
+    const plan = resolveNeeds(needs, counts(bot));
     // 1. Raw blocks from the world.
     for (const [item, n] of Object.entries(plan.raw)) {
         const block = MINE[item] || (item.endsWith('_log') || ['sand', 'dirt', 'gravel', 'clay', 'snow_block'].includes(item) || mc.getBlockId(item) ? item : null);
