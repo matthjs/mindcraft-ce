@@ -129,7 +129,7 @@ const settings = {
     // Underground chambers the bot may hollow out for stone/cobblestone even though they lie inside a protected
     // area (an "excavation" is exempt from the base protection; only the box itself is dug, the rock around it
     // stays, so the chamber remains an enclosed cave). Carved with the excavate tool.
-    "excavations": [{ "name": "stone_cave", "x1": -342, "y1": 84, "z1": 300, "x2": -322, "y2": 88, "z2": 320 }],
+    "excavations": [{ "name": "stone_cave", "x1": -342, "y1": 80, "z1": 300, "x2": -322, "y2": 84, "z2": 320 }],
     // In-game players whose private messages are orders (the owners). Everyone else only gets polite chat.
     "owners": ["Matthijs", "Banzai1943", "John_Cover"],
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
