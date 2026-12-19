@@ -2,6 +2,7 @@ import * as mc from '../../utils/mcdata.js';
 import * as world from './world.js';
 import { assertActionOwner } from '../action_context.js';
 import { log, collectBlockResult, craftRecipe, smeltItem } from './skills.js';
+import { chopTree } from './choptree.js';
 
 // Deterministic material logistics: from "I need 40 spruce_stairs, 60 spruce_fence, 8 torch" to gathered raw
 // blocks, smelted and crafted items, so the model does not have to plan every log, plank and stick itself.
@@ -66,8 +67,22 @@ export async function gatherMaterials(bot, needs) {
         if (nightSoon(bot)) { report.push('stopped gathering: night is coming - go back to base, continue at morning'); break; }
         const before = counts(bot)[item] || 0;
         const want = Math.ceil(n * 1.1);
-        // Stop collecting the moment dusk starts, not only between raw-material types.
-        try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot) }); } catch (error) { assertActionOwner(bot); }
+        if (/(_log|_stem)$/.test(item)) {
+            // Wood comes down as whole trees (chopTree: fells the tree top-down, picks up the drops and replants
+            // a sapling where the trunk stood) - never collectBlock, which nibbles a few logs and leaves the
+            // rest of the tree floating.
+            let guard = 0;
+            while ((counts(bot)[item] || 0) - before < want && guard++ < 12 && !nightSoon(bot)) {
+                const target = world.getNearestBlock(bot, item, 32);
+                if (!target) break;
+                try { await chopTree(bot, target.position.x, target.position.y, target.position.z); }
+                catch (error) { assertActionOwner(bot); break; }
+                bot.output = '';
+            }
+        } else {
+            // Stop collecting the moment dusk starts, not only between raw-material types.
+            try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot) }); } catch (error) { assertActionOwner(bot); }
+        }
         const got = (counts(bot)[item] || 0) - before;
         report.push(`gathered ${got}/${want} ${item}`);
         bot.output = '';
