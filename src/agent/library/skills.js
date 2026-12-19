@@ -1647,8 +1647,21 @@ async function goToGoalForReal(bot, goal) {
         } catch {}
     };
     bot.on('blockUpdate', onBlockUpdate);
+    // Wall-clock limit on the walk itself. pathfinder.goto() can keep "thinking and walking anyway" forever
+    // when no goal can be reached (it hung a goToRememberedPlace for 6+ minutes at the bridge site): give it a
+    // generous time based on the distance, then stop the search and report instead of hanging the action.
+    const gx = Number.isFinite(goal?.x) ? goal.x : bot.entity.position.x;
+    const gz = Number.isFinite(goal?.z) ? goal.z : bot.entity.position.z;
+    const walkMs = Math.max(30000, Math.min(180000, Math.ceil(Math.hypot(gx - bot.entity.position.x, gz - bot.entity.position.z) * 2000)));
+    let walkTimer;
     try {
-        await bot.pathfinder.goto(goal);
+        await Promise.race([
+            bot.pathfinder.goto(goal),
+            new Promise((_, reject) => { walkTimer = setTimeout(() => {
+                try { bot.pathfinder.stop(); } catch {}
+                reject(new Error(`walk took too long (${Math.round(walkMs / 1000)} s) - stopped`));
+            }, walkMs); }),
+        ]);
         clearInterval(doorCheckInterval);
         return true;
     } catch (err) {
@@ -1656,6 +1669,7 @@ async function goToGoalForReal(bot, goal) {
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
     } finally {
+        clearTimeout(walkTimer);
         bot.removeListener('blockUpdate', onBlockUpdate);
         if (changed.placed.length || changed.dug.length) trace('walk_changes', { goal: { x: Math.round(goal?.x), y: Math.round(goal?.y), z: Math.round(goal?.z) }, placed: changed.placed.slice(0, 20), dug: changed.dug.slice(0, 20) });
         bot.pathfinder.thinkTimeout = thinkTimeout; unregister();
