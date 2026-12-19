@@ -94,7 +94,7 @@ export class Agent {
         this.history = new History(this);
         this.coder = new Coder(this);
         this.npc = new NPCContoller(this);
-        this.memory_bank = new MemoryBank();
+        this.memory_bank = new MemoryBank(`./bots/${this.name}/places.json`);
         this.self_prompter = new SelfPrompter(this);
         this.decisions = new DecisionService(this, this.prompter.profile.decisions ?? settings.decisions);
         convoManager.initAgent(this);

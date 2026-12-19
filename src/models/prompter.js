@@ -283,6 +283,18 @@ export class Prompter {
             prompt = prompt.replaceAll('$EXAMPLES', await examples.createExampleMessage(messages));
         if (prompt.includes('$MEMORY'))
             prompt = prompt.replaceAll('$MEMORY', this.agent.history.memory);
+        if (prompt.includes('$SAVED_PLACES')) {
+            // Every saved place (base, quarries...) with its note and what has been dug near it, so the bot sees
+            // where its collection spots are and what they yield without having to ask.
+            let text = '';
+            try {
+                for (const p of this.agent.memory_bank?.listPlaces?.() || []) {
+                    const seen = Object.entries(p.found || {}).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} x${n}`).join(', ');
+                    text += `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${seen ? ` | seen: ${seen}` : ''}\n`;
+                }
+            } catch {}
+            prompt = prompt.replaceAll('$SAVED_PLACES', text ? text.trim() : '(no saved places yet - save one with rememberHere name)');
+        }
         if (prompt.includes('$SAVED_BLUEPRINTS')) {
             // The blueprints saved by saveBlueprint/designStructure: a restart or a memory summary loses their
             // names, and then the bot designs the same bridge again from scratch instead of building the one

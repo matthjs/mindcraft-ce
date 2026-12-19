@@ -80,8 +80,34 @@ export async function gatherMaterials(bot, needs) {
                 bot.output = '';
             }
         } else {
+            // Bulk terrain comes from the saved collection spots (quarries / sand pits: rememberHere with a note
+            // and the blocks actually dug near it) first. A spot that yields nothing of this material is
+            // recorded as tried and the old behaviour - collect the nearest anywhere - takes over.
+            const TERRAIN = new Set(['cobblestone', 'stone', 'dirt', 'sand', 'gravel', 'clay', 'granite', 'diorite', 'andesite']);
+            let siteTried = false;
+            const bank = bot._agentRef?.agent?.memory_bank;
+            if (bank && TERRAIN.has(item)) {
+                const sites = (bank.listPlaces?.() || []).filter(p => {
+                    const seen = p.found || {};
+                    return (seen[item] || 0) > 0 || (seen[block] || 0) > 0 || /quarry|mine|dig|pit|sand|gravel|clay|stone/i.test(p.name);
+                });
+                for (const site of sites) {
+                    if (nightSoon(bot)) break;
+                    const [sx, sy, sz] = site.pos;
+                    const within = pos => Math.abs(pos.x - sx) <= 24 && Math.abs(pos.z - sz) <= 24 && Math.abs(pos.y - sy) <= 20;
+                    try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot), within }); }
+                    catch (error) { assertActionOwner(bot); }
+                    siteTried = true;
+                    if ((counts(bot)[item] || 0) - before > 0) break;
+                    const seenThere = Object.keys(site.found || {}).slice(0, 5).join(', ');
+                    report.push(`${site.name} (${Math.round(sx)},${Math.round(sy)},${Math.round(sz)}) had no ${item}${seenThere ? ` - seen there: ${seenThere}` : ''}; falling back to normal gathering`);
+                }
+            }
             // Stop collecting the moment dusk starts, not only between raw-material types.
-            try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot) }); } catch (error) { assertActionOwner(bot); }
+            if ((counts(bot)[item] || 0) - before < want && !nightSoon(bot)) {
+                try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot) }); } catch (error) { assertActionOwner(bot); }
+            }
+            void siteTried;
         }
         const got = (counts(bot)[item] || 0) - before;
         report.push(`gathered ${got}/${want} ${item}`);

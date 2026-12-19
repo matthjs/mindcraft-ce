@@ -233,7 +233,9 @@ export const queryList = [
         name: '!savedPlaces',
         description: 'List all saved locations.',
         perform: async function (agent) {
-            return "Saved place names: " + agent.memory_bank.getKeys();
+            const list = agent.memory_bank.listPlaces?.() || [];
+            if (!list.length) return 'No saved places yet (save one with rememberHere name).';
+            return 'Saved places:\n' + list.map(p => `- ${p.name} (${p.pos.map(v => Math.round(v)).join(',')})${p.note ? ` - ${p.note}` : ''}${Object.keys(p.found || {}).length ? ` | seen: ${Object.entries(p.found).map(([k, n]) => `${k} x${n}`).join(', ')}` : ''}`).join('\n');
         }
     }, 
     {

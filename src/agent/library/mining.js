@@ -190,7 +190,11 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 if (bot.blockAt(block.position)?.type === block.type) throw new Error('Server did not confirm the block break.');
                 excluded.add(key);
             }
-            if (!confirmed.has(key)) { confirmed.add(key); broken++; }
+            if (!confirmed.has(key)) {
+                confirmed.add(key); broken++;
+                // A quarry remembers what it yields: tally the block for the saved place it was dug at.
+                try { bot._agentRef?.agent?.memory_bank?.recordFound?.(target.position, target.name || type, 1); } catch {}
+            }
             report(`Broke ${broken} of ${requested} ${type}; collecting drops.`);
             await cancellable(bot, () => pickup(target), 10000, () => bot.pathfinder.setGoal(null));
             // Put a seed (or the crop itself) back on the farmland this harvest emptied.

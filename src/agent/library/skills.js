@@ -560,8 +560,9 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null, op
     movements.dontCreateFlow = true;
     const result = await collectBlocks(bot, mc.normalizeMinecraftName(blockType), num, {
         find: predicate => world.getNearestBlocksWhere(bot, block => predicate(block) &&
+            (!options.within || options.within(block.position)) &&
             (!block.position || movements.safeToBreak(block) || block.name === 'obsidian'), 64, 128)
-            .filter(block => predicate(block) && (movements.safeToBreak(block) || block.name === 'obsidian')),
+            .filter(block => predicate(block) && (!options.within || options.within(block.position)) && (movements.safeToBreak(block) || block.name === 'obsidian')),
         // A plant's drops land where the bot can walk. Digging for them would dig through the farmland and the
         // young crops beside it, so only a solid block's drops may be dug for.
         pickup: target => pickupNearbyItems(bot, target?.boundingBox !== 'empty'),

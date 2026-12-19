@@ -42,6 +42,7 @@ const CHANGING = [
     { placeholder: '$TOPOGRAPHY', section: 'state', world: true },
     { placeholder: '$INVENTORY', section: 'state', world: true },
     { placeholder: '$SAVED_BLUEPRINTS', section: 'state' },
+    { placeholder: '$SAVED_PLACES', section: 'state' },
     { placeholder: '$ACTION', section: 'state' },
 ];
 const PARTS = CHANGING.map(part => part.placeholder);

@@ -169,12 +169,15 @@ export const actionsList = [
     },
     {
         name: '!rememberHere',
-        description: 'Save the current location with a given name.',
-        params: {'name': { type: 'string', description: 'The name to remember the location as.' }},
-        perform: async function (agent, name) {
+        description: 'Save the current location with a given name. Optional note: what is there (e.g. a quarry: "stone, cobble, dirt").',
+        params: {
+            'name': { type: 'string', description: 'The name to remember the location as.' },
+            'note': { type: 'string', description: 'Optional: what can be found there, e.g. "stone, cobble".' }
+        },
+        perform: async function (agent, name, note = null) {
             const pos = agent.bot.entity.position;
-            agent.memory_bank.rememberPlace(name, pos.x, pos.y, pos.z);
-            return `Location saved as "${name}".`;
+            agent.memory_bank.rememberPlace(name, pos.x, pos.y, pos.z, note);
+            return `Location saved as "${name}"${note ? ` (${note})` : ''}.`;
         }
     },
     {
