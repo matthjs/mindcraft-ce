@@ -90,7 +90,7 @@ export async function digInView(bot, block) {
     }
 }
 
-export async function collectBlocks(bot, type, requested, {find, pickup, liquid, afterBreak, exclude = [], now = Date.now} = {}) {
+export async function collectBlocks(bot, type, requested, {find, pickup, liquid, afterBreak, exclude = [], now = Date.now, stopWhen = null} = {}) {
     if (!Number.isSafeInteger(requested) || requested < 1) return toolResult('failed', 'Block count must be a positive integer.', 'bad_args');
     const before = counts(bot);
     const types = blockTypes(type);
@@ -105,7 +105,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
     const confirmed = new Set();
     const attemptedPositions = new Set();
     const perTarget = new Map();
-    const interrupt = () => bot.interrupt_code || actionContext(bot)?.signal.aborted;
+    const interrupt = () => bot.interrupt_code || actionContext(bot)?.signal.aborted || !!(stopWhen && stopWhen());
     const report = message => bot.emit('mining_progress', {message, broken, requested, type});
     const onBlockUpdate = (oldBlock, newBlock) => {
         if (!oldBlock?.position || !types.has(oldBlock.name) || oldBlock.type === newBlock?.type) return;

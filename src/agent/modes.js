@@ -242,6 +242,9 @@ const modes_list = [
                         this.warned_early_dusk = true;
                         agent.agentSystem.handleMessage('system', `You are about ${Math.round(homeDist)} blocks from the base and only about ${Math.round(secLeft)} seconds of daylight are left - not enough to walk back. Start heading home now; if you cannot reach the base before dark, stop at a safe spot and shelter. Continue the plan at morning.`, () => false)
                             .catch(error => console.warn('Early dusk warning failed:', error.message));
+                        // Cut the running job (gathering, building) short so the bot reads the warning now, not
+                        // after dark when the long tool call happens to return.
+                        if (!bot.isSleeping) Promise.resolve(agent.actions?.stop()).catch(() => {});
                     }
                 }
                 // Dusk: start home while it is still light, if the bot is away from the base.
@@ -254,6 +257,7 @@ const modes_list = [
                         this.warned_dusk = true;
                         agent.agentSystem.handleMessage('system', 'Sunset is coming in about a minute. Finish the current step, then head back to the base now so you arrive before dark, and store what you gathered in a base chest. Continue the plan in the morning.', () => false)
                             .catch(error => console.warn('Dusk warning failed:', error.message));
+                        if (!bot.isSleeping) Promise.resolve(agent.actions?.stop()).catch(() => {});
                     }
                 }
                 // Morning after a night spent waiting at base: end an open-ended stay and get back to the plan.

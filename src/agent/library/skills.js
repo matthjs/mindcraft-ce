@@ -512,7 +512,7 @@ export async function defendSelf(bot, range=9) {
 
 
 
-export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
+export async function collectBlockResult(bot, blockType, num=1, exclude=null, options={}) {
     assertActionOwner(bot);
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
@@ -525,6 +525,7 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
         pickup: target => pickupNearbyItems(bot, target?.boundingBox !== 'empty'),
         afterBreak: () => autoLight(bot),
         liquid: block => useToolOnBlock(bot, 'bucket', block), exclude,
+        stopWhen: options.stopWhen,
     });
     // Unripe crops in the protected base are filtered out before collectBlocks sees them, so say why.
     if (/No reachable/.test(result.text) && world.getNearestBlocksWhere(bot, b => b.name === mc.normalizeMinecraftName(blockType) && isUnripeCrop(b), 32, 1).length)

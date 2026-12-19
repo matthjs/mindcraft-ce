@@ -1,7 +1,7 @@
 import * as mc from '../../utils/mcdata.js';
 import * as world from './world.js';
 import { assertActionOwner } from '../action_context.js';
-import { log, collectBlock, craftRecipe, smeltItem } from './skills.js';
+import { log, collectBlockResult, craftRecipe, smeltItem } from './skills.js';
 
 // Deterministic material logistics: from "I need 40 spruce_stairs, 60 spruce_fence, 8 torch" to gathered raw
 // blocks, smelted and crafted items, so the model does not have to plan every log, plank and stick itself.
@@ -66,7 +66,8 @@ export async function gatherMaterials(bot, needs) {
         if (nightSoon(bot)) { report.push('stopped gathering: night is coming - go back to base, continue at morning'); break; }
         const before = counts(bot)[item] || 0;
         const want = Math.ceil(n * 1.1);
-        try { await collectBlock(bot, block, want); } catch (error) { assertActionOwner(bot); }
+        // Stop collecting the moment dusk starts, not only between raw-material types.
+        try { await collectBlockResult(bot, block, want, null, { stopWhen: () => nightSoon(bot) }); } catch (error) { assertActionOwner(bot); }
         const got = (counts(bot)[item] || 0) - before;
         report.push(`gathered ${got}/${want} ${item}`);
         bot.output = '';
