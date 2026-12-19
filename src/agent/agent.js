@@ -203,6 +203,31 @@ export class Agent {
 
     // A death stops the running job. If a plan is still open, carry on after respawning: first deal with what
     // killed the bot (food, health, danger), then the plan. At most 3 times per 30 minutes, so it can't loop.
+    // Should the bot run back for its death drops? Usually not: it respawns with an empty inventory, the pile
+    // vanishes 5 minutes after the first death, and the mob that killed it is still there. The decision is made
+    // here in code rather than left to the model's optimism.
+    _deathRecoveryPlan(deathMessage) {
+        const drop = this.memory_bank.recallPlace('last_death_position');
+        const p = this.bot?.entity?.position;
+        if (!drop || !p) return null;
+        const [dx, dy, dz] = drop;
+        const dist = Math.hypot(p.x - dx, p.z - dz);
+        const t = this.bot.time?.timeOfDay ?? 0;
+        const night = t > 11000; // dusk already: dark by the time it got there
+        const killer = String(deathMessage || '');
+        const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper/i);
+        const armed = (this.bot.inventory?.items?.() || []).some(i => /sword|axe|bow|crossbow|trident/.test(i.name));
+        const estSec = Math.ceil((dist * 1.4) / 4.5);   // walk with detours
+        const remaining = 290;                          // drops vanish 5 min after death; this message is 5 s in
+        const reasons = [];
+        if (dist > 70) reasons.push(`${Math.round(dist)} blocks away`);
+        if (night) reasons.push('it is night or dusk');
+        if (foe) reasons.push(`killed by a ${foe[0].toLowerCase()}, which is probably still there`);
+        if (!armed) reasons.push('you respawned unarmed');
+        if (estSec + 20 > remaining) reasons.push(`about ${remaining} s before the drops vanish and ~${estSec} s to walk there`);
+        return { drop, dist: Math.round(dist), estSec, worthwhile: reasons.length === 0, reasons };
+    }
+
     _resumeAfterDeath(deathMessage) {
         let plan = '';
         try { plan = readFileSync(`./bots/${this.name}/plan.md`, 'utf8').trim(); } catch {}
@@ -215,7 +240,16 @@ export class Agent {
         }
         this._deathResumes.push(now);
         setTimeout(() => {
-            this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. Your dropped items lie at last_death_position and vanish 5 minutes after death: if that spot is close, safe (daytime, not in a cave or lava) and reachable, go there quickly first to pick them up (goToRememberedPlace last_death_position). Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
+            const rec = this._deathRecoveryPlan(deathMessage);
+            let recovery;
+            if (!rec) recovery = 'Your dropped items lie where you died and vanish 5 minutes after death.';
+            else if (rec.worthwhile) {
+                recovery = `Your dropped items lie at last_death_position (${rec.drop.map(v => Math.round(v)).join(', ')}), ${rec.dist} blocks away, and vanish about 5 minutes after death: worth going for - GO THERE NOW (goToRememberedPlace last_death_position; it picks the drops up on arrival), do not stop to fight or detour, then carry on with the job.`;
+            } else {
+                this.memory_bank.forgetPlace?.('last_death_position');
+                recovery = `Your dropped items at (${rec.drop.map(v => Math.round(v)).join(', ')}) are NOT worth recovering: ${rec.reasons.join('; ')}. Skip them - gear up at the base instead (chest, farm) and carry on.`;
+            }
+            this.agentSystem.handleMessage('system', `You died ('${deathMessage}') and respawned; your inventory may be gone. First fix what killed you: if hungry, get food now (base chests, farm, animals) and eat until full; if hurt, heal; avoid the danger; sleep if it is night. ${recovery} Then continue the unfinished job in <task_plan> without redoing finished steps.`, () => false)
                 .catch(error => console.warn('Resume after death failed:', error.message));
         }, 5000).unref?.();
     }

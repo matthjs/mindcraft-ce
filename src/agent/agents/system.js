@@ -70,7 +70,9 @@ export class AgentSystem {
                 // reads the message and replies. Public chat is separate (agent.publicChatReply) and never here.
                 // Sleeping is left alone.
                 // An owner's private message or a dashboard message cuts the running action short so the bot can answer (not other players' whispers, and not while sleeping).
-                if(/^\[(?:Private message to [^\]]*\(your owner\)|Dashboard message from ADMIN )/.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing)
+                // Do not cut a death-drop recovery short (goToRememberedPlace picks the drops up, 5-minute clock).
+                const label = String(this.agent.actions?.currentActionLabel || '');
+                if(/^\[(?:Private message to [^\]]*\(your owner\)|Dashboard message from ADMIN )/.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing&&!/goToRememberedPlace|pickupNearbyItems/.test(label))
                     Promise.resolve(this.agent.actions.stop()).catch(()=>{});
                 return Promise.resolve(this.agent.history?.add(source,message)).then(()=>true);
             }
