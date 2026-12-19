@@ -79,20 +79,36 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
         }
         if (floorFail) { note = `STOPPED: ${floorFail}. Bring cobblestone and call digTunnel again.`; break; }
 
-        // 3) Carve the cross-section.
-        let unbreakable = '';
-        for (const col of cols) {
-            for (let y = c.y + height; y >= c.y + 1; y--) {
-                const p = new Vec3(col.x, y, col.z);
-                if (isProtected(p)) continue;
-                const b = bot.blockAt(p);
-                if (!b || b.name === 'air' || isLiquid(b.name)) continue;
-                if (b.name === 'bedrock' || b.name === 'barrier') { unbreakable = `${b.name} at (${col.x},${y},${col.z})`; break; }
-                if (await breakBlockAt(bot, col.x, y, col.z)) carved++;
+        // 3) Carve the cross-section. A step only counts as done when every block in it is really gone.
+        let unbreakable = '', failed = 0;
+        try {
+            for (const col of cols) {
+                for (let y = c.y + height; y >= c.y + 1; y--) {
+                    const p = new Vec3(col.x, y, col.z);
+                    if (isProtected(p)) continue;
+                    const b = bot.blockAt(p);
+                    if (!b || b.name === 'air' || isLiquid(b.name)) continue;
+                    if (b.name === 'bedrock' || b.name === 'barrier') { unbreakable = `${b.name} at (${col.x},${y},${col.z})`; break; }
+                    let ok = false, err = '';
+                    try { ok = await breakBlockAt(bot, col.x, y, col.z); } catch (e) { err = e.message; }
+                    if (ok) carved++;
+                    else { failed++; if (err && !note) note = `STOPPED at (${col.x},${y},${col.z}): ${err}. Walk to the tunnel face or fix the tool, then call digTunnel again with the same arguments.`; }
+                    if (failed > 2) break;
+                }
+                if (unbreakable || failed > 2) break;
             }
-            if (unbreakable) break;
-        }
+        } catch (e) { note = `STOPPED: ${e.message}`; }
         if (unbreakable) { note = `STOPPED ${total - i + 1} blocks before the end: ${unbreakable} cannot be dug. Pick another line.`; break; }
+        if (failed > 2) {
+            // Which blocks are still there? Usually stone with no pickaxe in the inventory.
+            for (const col of cols) for (let y = c.y + 1; y <= c.y + height; y++) {
+                const p = new Vec3(col.x, y, col.z);
+                const b = isProtected(p) ? null : bot.blockAt(p);
+                if (b && b.name !== 'air' && !isLiquid(b.name)) { if (!note) note = `STOPPED: could not break ${b.name} at (${col.x},${y},${col.z}) - missing the right tool (a pickaxe for stone) or blocked. Craft/equip one, stand at the tunnel face, then call digTunnel again.`; }
+            }
+            if (!note) note = 'STOPPED: could not break the blocks ahead (no path to them or missing the right tool).';
+            break;
+        }
 
         // 4) Light: one torch every 8 blocks on the floor of the centre column.
         if (i % 8 === 0 || i === total) {
