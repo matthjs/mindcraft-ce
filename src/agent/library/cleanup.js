@@ -16,7 +16,7 @@ export async function cleanupLitter(bot, x1, y1, z1, x2, y2, z2, { dryRun = true
     const minY = Math.floor(Math.min(y1, y2)), maxY = Math.floor(Math.max(y1, y2));
     const minZ = Math.floor(Math.min(z1, z2)), maxZ = Math.floor(Math.max(z1, z2));
     const volume = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-    if (volume > 400000) return `cleanupLitter: box is too big (${volume} cells); keep it under 400000 (e.g. 60x30x60).`;
+    if (volume > 1500000) return `cleanupLitter: box is too big (${volume} cells); keep it under 1500000 (e.g. 110x85x120).`;
 
     // Scan: collect loose cobblestone/dirt cells.
     const cells = new Map();
