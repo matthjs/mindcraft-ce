@@ -14,14 +14,23 @@ const countItem = (bot, item) => bot.inventory.items().filter(i => i.name === it
 const isLiquid = name => /water|lava/.test(name || '');
 const isSolid = b => b && b.boundingBox === 'block';
 
-function lineCells(from, to) {
+// Axis-aligned (Manhattan) route: straight along one axis, then straight along the other (an L).
+// Not diagonal: the corridor is easy to walk, easy to light and the centre line takes minecart rails.
+function lineCells(from, to, firstAxis) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
-    const n = Math.max(1, Math.round(Math.hypot(dx, dz)));
+    const ax = Math.abs(dx), az = Math.abs(dz);
+    const n = ax + az;
+    if (n === 0) return [{ x: from[0], y: from[1], z: from[2], axis: 'x' }];
     if (Math.abs(dy) > n) throw new Error(`to is too steep: y changes by ${Math.abs(dy)} over only ${n} blocks of tunnel; pick an end y within 1 per block`);
-    const cells = [];
-    for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        cells.push({ x: Math.round(from[0] + dx * t), y: Math.round(from[1] + dy * t), z: Math.round(from[2] + dz * t) });
+    const first = firstAxis === 'x' || firstAxis === 'z' ? firstAxis : (ax >= az ? 'x' : 'z');
+    const second = first === 'x' ? 'z' : 'x';
+    let x = from[0], z = from[2];
+    const cells = [{ x, y: from[1], z, axis: first }];
+    const remaining = a => (a === 'x' ? x !== to[0] : z !== to[2]);
+    while (remaining(first) || remaining(second)) {
+        const a = remaining(first) ? first : second;
+        if (a === 'x') x += Math.sign(to[0] - x); else z += Math.sign(to[2] - z);
+        cells.push({ x, y: Math.round(from[1] + dy * (cells.length) / n), z, axis: a });
     }
     // The floor may never jump more than one block per step (keeps every step walkable).
     for (let i = 1; i < cells.length; i++) cells[i].y = Math.max(cells[i - 1].y - 1, Math.min(cells[i - 1].y + 1, cells[i].y));
@@ -30,7 +39,7 @@ function lineCells(from, to) {
 
 const isInt3 = a => Array.isArray(a) && a.length === 3 && a.every(v => Number.isFinite(Number(v)));
 
-export async function digTunnel(bot, agentName, name, from, to, { width = 3, height = 3, maxSteps = 10 } = {}) {
+export async function digTunnel(bot, agentName, name, from, to, { width = 3, height = 3, maxSteps = 10, firstAxis = '' } = {}) {
     assertActionOwner(bot);
     if (!isInt3(from) || !isInt3(to)) throw new Error('from and to must be [x, y, z] arrays; y is the floor block you walk on');
     from = from.map(Math.round); to = to.map(Math.round);
@@ -41,11 +50,11 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
     mkdirSync(dir, { recursive: true });
     const path = `${dir}/${name}.json`;
     let st = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
-    if (!st || String(st.from) !== String(from) || String(st.to) !== String(to) || st.width !== width || st.height !== height)
-        st = { from, to, width, height, done: 0 };
-    const cells = lineCells(from, to);
+    if (firstAxis !== 'x' && firstAxis !== 'z') firstAxis = Math.abs(to[0] - from[0]) >= Math.abs(to[2] - from[2]) ? 'x' : 'z';
+    if (!st || String(st.from) !== String(from) || String(st.to) !== String(to) || st.width !== width || st.height !== height || st.firstAxis !== firstAxis)
+        st = { from, to, width, height, firstAxis, done: 0 };
+    const cells = lineCells(from, to, firstAxis);
     const total = cells.length - 1;
-    const sideZ = Math.abs(to[2] - from[2]) <= Math.abs(to[0] - from[0]); // tunnel runs mostly along x -> widen in z
     const half = Math.floor(width / 2);
     let carved = 0, torches = 0, steps = 0, note = '';
     log(bot, `digTunnel ${name}: ${st.done}/${total} done, digging ${maxSteps} steps`);
@@ -53,8 +62,8 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
     while (steps < maxSteps && st.done < total) {
         const i = st.done + 1;
         const c = cells[i];
-        const cols = [];
-        for (let o = -half; o <= half; o++) cols.push(sideZ ? { x: c.x, z: c.z + o } : { x: c.x + o, z: c.z });
+        const cols = []; // straight along x -> widen in z, straight along z -> widen in x
+        for (let o = -half; o <= half; o++) cols.push(c.axis === 'x' ? { x: c.x, z: c.z + o } : { x: c.x + o, z: c.z });
 
         // 1) Liquids anywhere in the cross-section ahead: stop, don't flood the tunnel.
         const liquid = cols.flatMap(col => {
@@ -128,7 +137,7 @@ export async function digTunnel(bot, agentName, name, from, to, { width = 3, hei
     writeFileSync(path, JSON.stringify(st));
     const end = cells[st.done], next = cells[Math.min(total, st.done + 1)];
     const where = `(${end.x},${end.y},${end.z})`;
-    const info = `${carved} blocks carved, ${torches} torches placed, torches left: ${countItem(bot, 'torch')}`;
+    const info = `${total} blocks long (straight along ${firstAxis} first, then the other axis; ${width} wide), ${carved} blocks carved, ${torches} torches placed, torches left: ${countItem(bot, 'torch')}`;
     if (st.done >= total) return `digTunnel "${name}" COMPLETE: ${total} blocks long, from (${from.join(',')}) to (${to.join(',')}), ${width} wide and ${height} high floor-to-ceiling +1. ${info}${note ? ' ' + note : ''} Walk it end to end (or observeFrom) to check it, then update the plan.`;
     return `digTunnel "${name}": ${st.done}/${total} done, tunnel face now at ${where}, next step at (${next.x},${next.y},${next.z}). ${info}.${note ? ' ' + note : ''} Call digTunnel again with the same arguments to continue.`;
 }
