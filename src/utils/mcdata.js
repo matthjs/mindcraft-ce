@@ -171,6 +171,35 @@ export function initBot(username) {
     }
 
     const bot = createBot(options);
+    // mineflayer's recipesFor sometimes answers "no resources" for ingredients we hold (seen: oak_log x3 in the
+    // inventory while asking for oak_planks). Keep its answer when it finds a recipe; otherwise list the
+    // recipes that need no ingredient check (recipesAll) and check the ingredients ourselves against the
+    // visible inventory counts. Doing it here fixes every caller (craftRecipe, getCraftableItems, ...).
+    const recipesForOriginal = typeof bot.recipesFor === 'function' ? bot.recipesFor.bind(bot) : null;
+    if (recipesForOriginal) {
+        const itemNameOf = id => (mcdata ?? minecraftData(mc_version))?.items?.[id]?.name;
+        bot.recipesFor = (itemType, metadata, minResultCount = 1, craftingTable = null) => {
+            const r = recipesForOriginal(itemType, metadata, minResultCount, craftingTable);
+            if ((r && r.length) || typeof bot.recipesAll !== 'function') return r || [];
+            try {
+                const counts = {};
+                for (const it of bot.inventory.items()) counts[it.name] = (counts[it.name] || 0) + it.count;
+                const all = bot.recipesAll(itemType, metadata, craftingTable) || [];
+                const ok = all.filter(rec => {
+                    const craftCount = Math.max(1, Math.ceil((minResultCount || 1) / Math.max(1, rec.result?.count || 1)));
+                    return (rec.delta || []).every(d => d.count >= 0 || (counts[itemNameOf(d.id)] || 0) + d.count * craftCount >= 0);
+                });
+                if (ok.length) {
+                    try {
+                        const d = (ok[0].delta || []).find(x => x.count < 0);
+                        const nm = d && itemNameOf(d.id);
+                        console.warn(`[craft] recipesFor missed ${itemNameOf(itemType) || itemType}: needs ${nm} x${d ? -d.count : '?'}, inventory has ${counts[nm] || 0}, bot.inventory.count(${d?.id})=${d ? bot.inventory.count(d.id, d.metadata) : '?'}, slot types=[${bot.inventory.items().filter(i => i.name === nm).map(i => `${i.type}/meta=${i.metadata}`).join(', ')}]`);
+                    } catch {}
+                }
+                return ok;
+            } catch { return r || []; }
+        };
+    }
     enableViaProxyChatSigning(bot);
     protectAreas(bot, bot._agentRef = {});
     bot._client.on('login', packet => {
