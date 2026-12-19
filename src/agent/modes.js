@@ -135,11 +135,14 @@ const modes_list = [
     },
     {
         name: 'cowardice',
-        description: 'Run away from enemies. Interrupts all actions.',
+        description: 'Run away when badly hurt (health 10 or less). Interrupts all actions.',
         interrupts: ['all'],
         on: true,
         active: false,
         update: async function (agent) {
+            // Fight normally while healthy (self_defense does that); only run for it when badly hurt. Fleeing
+            // from every hostile within 16 blocks meant it never won a fight.
+            if ((agent.bot.health ?? 20) > 10) return;
             const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 16);
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 say(agent, `Aaa! A ${enemy.name.replace("_", " ")}!`);

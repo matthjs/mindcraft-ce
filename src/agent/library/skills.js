@@ -463,6 +463,26 @@ export async function attackEntity(bot, entity, kill=true) {
     }
 }
 
+// Eat in the middle of a fight: a golden apple when badly hurt, otherwise the best ordinary food, so that
+// natural regeneration keeps running (it needs hunger 18+). Stops the pvp swing while eating (a swing
+// cancels eating); the caller re-arms the weapon and attacks again.
+async function combatEat(bot) {
+    const h = bot.health ?? 20, f = bot.food ?? 20;
+    if (h >= 14 && f >= 18) return false;
+    const items = bot.inventory.items();
+    let pick = null;
+    if (h <= 10) pick = items.find(i => i.name === 'enchanted_golden_apple') || items.find(i => i.name === 'golden_apple') || null;
+    if (!pick) {
+        const banned = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken']);
+        const foods = items.filter(i => bot.registry.foodsByName?.[i.name] && !banned.has(i.name));
+        foods.sort((a, b) => (bot.registry.foodsByName[b.name]?.foodPoints ?? 0) - (bot.registry.foodsByName[a.name]?.foodPoints ?? 0));
+        pick = foods[0] || null;
+    }
+    if (!pick) return false;
+    try { bot.pvp?.stop?.(); } catch {}
+    try { return await consume(bot, pick.name); } catch { return false; }
+}
+
 export async function defendSelf(bot, range=9) {
     assertActionOwner(bot);
     /**
@@ -477,9 +497,16 @@ export async function defendSelf(bot, range=9) {
     bot.modes.pause('cowardice');
     let attacked = false;
     const shouldFight = entity => mc.isHostile(entity) && entity.name !== 'creeper';
+    // Shield in the off-hand: raised while closing on the enemy, lowered for the swings.
+    try {
+        const shield = bot.inventory.items().find(i => i.name === 'shield');
+        if (shield) await bot.equip(shield, 'off-hand');
+    } catch {}
     let enemy = world.getNearestEntityWhere(bot, shouldFight, range);
     while (enemy) {
+        await combatEat(bot);
         await equipHighestAttack(bot);
+        try { if (bot.entity.position.distanceTo(enemy.position) > 3) bot.activateItem(true); else bot.deactivateItem(); } catch {}
         if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'phantom') {
             try {
                 bot.pathfinder.setMovements(new pf.Movements(bot));
@@ -498,10 +525,12 @@ export async function defendSelf(bot, range=9) {
         await new Promise(resolve => setTimeout(resolve, 500));
         enemy = world.getNearestEntityWhere(bot, shouldFight, range);
         if (bot.interrupt_code) {
+            try { bot.deactivateItem(); } catch {}
             bot.pvp.stop();
             return false;
         }
     }
+    try { bot.deactivateItem(); } catch {}
     bot.pvp.stop();
     if (attacked)
         log(bot, `Successfully defended self.`);
@@ -2007,10 +2036,18 @@ export async function avoidEnemies(bot, distance=16) {
     activeFlees.set(bot, flee);
     const unregister = onActionCleanup(bot, clearFlee);
     try {
+        // Flee on foot only: never run off a ledge (a 17-block fall killed it while fleeing a skeleton), no
+        // parkour, no pillar towers.
+        const fleeMoves = new pf.Movements(bot);
+        fleeMoves.maxDropDown = 2;
+        fleeMoves.allowParkour = false;
+        fleeMoves.allow1by1towers = false;
+        fleeMoves.scafoldingBlocks = [];
+        bot.pathfinder.setMovements(fleeMoves);
         let enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), distance);
         while (enemy && !bot.interrupt_code) {
             const follow = new pf.goals.GoalFollow(enemy, distance + 1);
-            bot.pathfinder.setMovements(new pf.Movements(bot));
+            bot.pathfinder.setMovements(fleeMoves);
             bot.pathfinder.setGoal(new pf.goals.GoalInvert(follow), true);
             await new Promise(resolve => setTimeout(resolve, 500));
             if (bot.interrupt_code) break;
