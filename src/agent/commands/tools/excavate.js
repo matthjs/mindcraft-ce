@@ -6,7 +6,7 @@ export class ExcavateTool extends BaseTool {
     constructor() {
         super(
             "excavate",
-            "Hollow out a box of rock into a chamber (an enclosed cave): breaks ONLY the blocks inside the box - the rock around it (roof, floor, walls) stays, so it stays a closed cave. Resumable: call again with the same box until it reports COMPLETE. Needs a pickaxe for stone (hand-digging is refused); leaves water/lava cells alone; lights the floor with torches; picks up the drops (stone -> cobblestone). Use it for the stone collection spot (collection_spot_stone box) and never dig outside the box. Only boxes the owners configured (settings.excavations) are accepted - any other box is refused.",
+            "Hollow out a box of rock into a chamber (an enclosed cave): breaks ONLY the blocks inside the box - the rock around it (roof, floor, walls) stays, so it stays a closed cave. Resumable: call again with the same box until it reports COMPLETE. Needs a pickaxe for stone (hand-digging is refused); leaves water/lava cells alone; lights the floor with torches; picks up the drops (stone -> cobblestone). Works anywhere you are allowed to dig: outside protected areas freely; inside the protected base only while an owner has unlocked it (unlock base). Protected cells are skipped and reported.",
             [
                 new CommandProperty("name", "Short name for the chamber, e.g. stone_cave.", "string", true),
                 new CommandProperty("x1", "Box corner 1 X.", "integer", true),

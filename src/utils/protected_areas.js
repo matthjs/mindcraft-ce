@@ -8,20 +8,8 @@ import settings from '../agent/settings.js';
 let unlockedUntil = 0;
 export function setProtectionUnlocked(ms) { unlockedUntil = ms > 0 ? Date.now() + ms : 0; }
 
-// An excavation box (settings.excavations) is a cave chamber the bot may dig inside a protected area.
-export function inExcavation(pos) {
-    if (!pos) return null;
-    for (const e of settings.excavations ?? []) {
-        if (pos.x >= Math.min(e.x1, e.x2) && pos.x <= Math.max(e.x1, e.x2) &&
-            pos.y >= Math.min(e.y1, e.y2) && pos.y <= Math.max(e.y1, e.y2) &&
-            pos.z >= Math.min(e.z1, e.z2) && pos.z <= Math.max(e.z1, e.z2)) return e;
-    }
-    return null;
-}
-
 export function isProtected(pos) {
     if (!pos || Date.now() < unlockedUntil) return null;
-    if (inExcavation(pos)) return null; // the excavation chamber is ours to dig
     for (const a of settings.protected_areas ?? []) {
         if (pos.x >= Math.min(a.x1, a.x2) && pos.x <= Math.max(a.x1, a.x2) &&
             pos.y >= Math.min(a.y1, a.y2) && pos.y <= Math.max(a.y1, a.y2) &&
