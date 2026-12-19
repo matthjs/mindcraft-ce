@@ -127,8 +127,10 @@ export const actionsList = [
         perform: runAsAction(async (agent, x, y, z, closeness) => {
             // far targets are routed over the Cartography map when it is enabled; null = plain pathfinding
             const routed = await routeOrNull(agent, { x, y, z }, { closeness });
-            if (routed) return routed;
-            return await skills.goToPosition(agent.bot, x, y, z, closeness);
+            const arrived = routed || await skills.goToPosition(agent.bot, x, y, z, closeness);
+            // Also pick up any dropped items at the destination (death drops, scattered loot).
+            try { await skills.pickupNearbyItems(agent.bot); } catch (e) { if (!/interrupt|cancel/i.test(String(e?.message))) console.warn('pickup after goToCoordinates:', e.message); }
+            return arrived;
         })
     },
     {
@@ -186,8 +188,11 @@ export const actionsList = [
                 return false;
             }
             const routed = await routeOrNull(agent, { x: pos[0], y: pos[1], z: pos[2] }, { closeness: 1, label: name });
-            if (routed) return routed;
-            return await skills.goToPosition(agent.bot, pos[0], pos[1], pos[2], 1);
+            const arrived = routed || await skills.goToPosition(agent.bot, pos[0], pos[1], pos[2], 1);
+            // Standing on a remembered spot (a death drop, for example) rarely means standing on the item cell:
+            // scoop up any dropped items around before reporting done.
+            try { await skills.pickupNearbyItems(agent.bot); } catch (e) { if (!/interrupt|cancel/i.test(String(e?.message))) console.warn('pickup after goToRememberedPlace:', e.message); }
+            return arrived;
         })
     },
     {

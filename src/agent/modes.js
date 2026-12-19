@@ -208,12 +208,13 @@ const modes_list = [
                     say(agent, `Picking up item!`);
                     this.prev_item = item;
                     execute(this, agent, async () => {
-                        await skills.pickupNearbyItems(agent.bot);
+                        try { await skills.pickupNearbyItems(agent.bot); } finally { this.prev_item = null; } // retry if it is still lying there
                     });
                     this.noticed_at = -1;
                 }
             }
             else {
+                if (!item) this.prev_item = null; // nothing near any more: forget the last one so it is retried next time
                 this.noticed_at = -1;
             }
         }
