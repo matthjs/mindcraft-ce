@@ -2640,8 +2640,21 @@ async function digStaircaseUp(bot, maxSteps = 96) {
             try {
                 await goToGoal(bot, new pf.goals.GoalBlock(bx, p.y + 1, bz));
             } catch (error) {
-                log(bot, `Dug the step at (${bx}, ${p.y + 1}, ${bz}) but could not climb onto it: ${error.message}`);
-                return false;
+                // Fallback for a plain 1-block hop the pathfinder failed to plan (the bot often straddles
+                // block edges in a 1-wide staircase): face the step, jump and walk onto it.
+                let hopped = false;
+                try {
+                    await bot.lookAt(new Vec3(bx + 0.5, p.y + 2, bz + 0.5), true);
+                    bot.setControlState('jump', true); bot.setControlState('forward', true);
+                    await new Promise(r => setTimeout(r, 700));
+                    bot.setControlState('jump', false); bot.setControlState('forward', false);
+                    await new Promise(r => setTimeout(r, 250));
+                    hopped = bot.entity.position.floored().y >= p.y + 1;
+                } catch {}
+                if (!hopped) {
+                    log(bot, `Dug the step at (${bx}, ${p.y + 1}, ${bz}) but could not climb onto it: ${error.message}`);
+                    return false;
+                }
             }
         }
         log(bot, `Still underground after digging ${dug} blocks; stopping.`);
