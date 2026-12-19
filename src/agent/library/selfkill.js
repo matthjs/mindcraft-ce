@@ -40,7 +40,7 @@ export async function killSelf(bot) {
     const feet = bot.entity.position.floored();
     // Headroom check: the tower column plus the bot needs to be open air above.
     for (let y = feet.y; y <= feet.y + H; y++) {
-        const b = bot.blockAt(feet.position.offset(0, y - feet.y, 0));
+        const b = bot.blockAt(feet.offset(0, y - feet.y, 0));
         if (b && b.name !== 'air' && b.name !== 'cave_air' && !b.name.includes('grass') && !b.name.endsWith('_sign') && b.boundingBox === 'block') {
             return `killSelf: no room to tower up here (${b.name} at y=${y}); go outside or find open sky first.`;
         }
