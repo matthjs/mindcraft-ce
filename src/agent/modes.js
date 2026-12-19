@@ -159,14 +159,21 @@ const modes_list = [
         on: true,
         active: false,
         update: async function (agent) {
-            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
+            // Ranged mobs (skeleton, stray, bogged, pillager) shoot from ~15 blocks and were ignored until they
+            // were 8 away - by then the first arrows had already landed. Engage them from 16 (the fight walks
+            // in behind the raised shield).
+            const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager']);
+            const near = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
+            const shooter = near ? null : world.getNearestEntityWhere(agent.bot, entity => RANGED.has(entity.name), 16);
+            const enemy = near || shooter;
+            const range = near ? 8 : 16;
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 // Creepers explode; zombie villagers are curable and must not be killed: back away from both.
                 const retreat = enemy.name === 'creeper' || enemy.name === 'zombie_villager';
                 say(agent, retreat ? `Backing away from a ${enemy.name}!` : `Fighting ${enemy.name}!`);
                 execute(this, agent, async () => {
                     if (retreat) await skills.avoidEnemies(agent.bot, 8);
-                    else await skills.defendSelf(agent.bot, 8);
+                    else await skills.defendSelf(agent.bot, range);
                 });
             }
         }
