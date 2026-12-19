@@ -93,7 +93,7 @@ export async function craftRecipe(bot, itemName, num=1) {
                 placedTable = true;
             }
             else {
-                log(bot, `Crafting ${itemName} requires a crafting table.`)
+                log(bot, `Crafting ${itemName} requires a crafting table, and you have none and none is nearby. Make one on the spot: craftRecipe 'crafting_table' (4 planks, no table needed) - then call craftRecipe '${itemName}' again: it places your table, crafts, and picks the table back up.`)
                 return false;
             }
         }
