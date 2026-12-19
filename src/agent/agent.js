@@ -520,7 +520,13 @@ export class Agent {
     // together in the next turn of the loop - one reply per turn, never a stale snapshot per message.
     async publicChatReply(username, message) {
         this._publicLog ??= []; // { from, text, seen } oldest first
-        this._publicLog.push({ from: username, text: String(message).slice(0, 200), seen: false });
+        // Pure reactions / acknowledgements without our name are never worth an answer (the model used to
+        // answer every "ok", "lol", "have fun"): drop them before they reach it.
+        const text = String(message).trim();
+        const named = /\b(herobrine|hero|hb)\b/i.test(text);
+        const chatter = /^(?:(?:ok+|okay|oko?|k|ah|oh|hm+|aight|alright|ye|yea|yup|np|lol|lmao|rofl|xd|damn|nice|cool|wow|haha+|hehe+|sure|yes|yeah|yep|no|nope|thanks?|thank you|thx|ty|ggs?|wp|welp|well|brb|cya|bye|good\s*(?:job|luck|night|game|one)?|great|awesome|epic|crazy|ouch|oof|rip|bruh|bro|man|my\s+bad|have\s+fun|sounds\s+good|fine|really|same|true)(?:\s+\w+){0,2}[\s!.,?~]*)+$/i;
+        if (!named && (chatter.test(text) || /^[^a-z0-9]*$/i.test(text))) return Promise.resolve();
+        this._publicLog.push({ from: username, text: text.slice(0, 200), seen: false });
         this._trimPublicLog();
         if (this._publicChain) return this._publicChain; // the running loop will pick the new line up
         this._publicChain = this._publicLoop().catch(error => console.warn('Public chat reply:', error.message))
