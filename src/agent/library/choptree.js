@@ -74,12 +74,21 @@ export async function chopTree(bot, x = null, y = null, z = null) {
     const bottom = [...logs.values()].sort((a, b) => a.y - b.y)[0];
     const ground = bottom && bot.blockAt(new Vec3(bottom.x, bottom.y - 1, bottom.z));
     const sapling = SAPLING[type];
-    if (bottom && ground && isGround(ground) && sapling) {
-        const has = bot.inventory.items().some(i => i.name === sapling);
+    if (bottom) {
         const here = bot.blockAt(bottom);
-        if (has && here && /air/.test(here.name)) {
-            try { if (await placeBlock(bot, sapling, bottom.x, bottom.y, bottom.z, 'bottom')) replanted = `, replanted a ${sapling}`; } catch {}
-        } else if (!has) replanted = ', no sapling carried to replant';
+        const carry = bot.inventory.items();
+        // The same species first; if we carry none of it, any sapling/fungus/propagule will do rather than
+        // leaving the spot bare.
+        const same = sapling && carry.some(i => i.name === sapling);
+        const other = carry.find(i => /(sapling|propagule|fungus)$/.test(i.name));
+        const pick = same ? sapling : (other ? other.name : null);
+        if (!ground || !isGround(ground)) replanted = ', no soil under the trunk to replant on';
+        else if (!pick) replanted = `, no sapling in the inventory to replant (carry ${sapling || 'a sapling'})`;
+        else if (here && !/air/.test(here.name)) replanted = `, could not replant: (${bottom.x},${bottom.y},${bottom.z}) is occupied by ${here.name}`;
+        else {
+            try { if (await placeBlock(bot, pick, bottom.x, bottom.y, bottom.z, 'bottom')) replanted = same ? `, replanted a ${pick} where the trunk stood` : `, replanted a ${pick} (no ${sapling} carried) where the trunk stood`; }
+            catch (e) { replanted = `, could not replant: ${e.message}`; }
+        }
     }
     const left = ordered.length - chopped;
     return `chopTree: felled ${chopped}/${ordered.length} ${type} logs${left ? ` (${left} left, unreachable or failed${failed ? `, ${failed} failed` : ''})` : ''}${left ? ' - the tree may be partly left standing' : ', nothing left floating'}; drops picked up${replanted}.`;

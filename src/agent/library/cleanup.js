@@ -124,8 +124,9 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
         // A felled half-cut tree: put a sapling of the same species on the ground under it, where it stood.
         if (c.kind === 'logs' && brokeThis === c.members.length) {
             const sapling = SAPLING[logType];
-            const has = sapling && bot.inventory.items().some(i => i.name === sapling);
-            if (!sapling || !has) { noSapling.add(logType); continue; }
+            const carry = bot.inventory.items();
+            const pick = sapling && carry.some(i => i.name === sapling) ? sapling : (carry.find(i => /(sapling|propagule|fungus)$/.test(i.name))?.name || null);
+            if (!pick) { noSapling.add(logType); continue; }
             let gy = null;
             for (let y = lowest.position.y - 1; y >= lowest.position.y - 24; y--) {
                 const g = bot.blockAt(new Vec3(lowest.position.x, y, lowest.position.z));
@@ -137,7 +138,7 @@ async function run(bot, x1, y1, z1, x2, y2, z2, { dryRun, maxBlocks, maxClusters
             const spot = new Vec3(lowest.position.x, gy + 1, lowest.position.z);
             const at = bot.blockAt(spot);
             if (at && /air/.test(at.name)) {
-                try { if (await placeBlock(bot, sapling, spot.x, spot.y, spot.z, 'bottom')) replanted++; } catch {}
+                try { if (await placeBlock(bot, pick, spot.x, spot.y, spot.z, 'bottom')) replanted++; } catch {}
             }
         }
     }
