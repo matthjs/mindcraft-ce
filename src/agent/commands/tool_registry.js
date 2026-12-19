@@ -9,6 +9,7 @@ import { SaveBlueprintTool, BuildBlueprintTool, DesignStructureTool, GatherMater
 import { DigTunnelTool } from './tools/tunnel.js';
 import { KillSelfTool } from './tools/killself.js';
 import { ChopTreeTool } from './tools/choptree.js';
+import { CleanupLitterTool } from './tools/cleanup.js';
 import ExecuteCode from './tools/executeCode.js';
 import GenerateAugment from './tools/generateAugment.js';
 import SearchSkills from './tools/searchSkills.js';
@@ -19,7 +20,7 @@ import StatefulPlaceBlockAt from './tools/stateful_place_block.js';
 import WalkToCoordinates from './tools/walk_to_coordinates.js';
 import { visionSettings } from '../vision/vision_settings.js';
 
-const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks(), new UpdatePlan(), new SaveBlueprintTool(), new BuildBlueprintTool(), new DesignStructureTool(), new GatherMaterialsTool(), new DigTunnelTool(), new KillSelfTool(), new ChopTreeTool()];
+const extras = [new PlaceBlockAt(), new ExecuteCode(), new GenerateAugment(), new SearchSkills(), new FillBlocks(), new UpdatePlan(), new SaveBlueprintTool(), new BuildBlueprintTool(), new DesignStructureTool(), new GatherMaterialsTool(), new DigTunnelTool(), new KillSelfTool(), new ChopTreeTool(), new CleanupLitterTool()];
 const buildingExtras = [new StatefulPlaceBlockAt(), new WalkToCoordinates(), inspectBlock, inspectBlocks, inspectBuilding, ...extras.slice(1)];
 const codeTools = new Set(['newAction', 'executeCode', 'generateAugment']);
 const unblockable = new Set(['stop', 'stats', 'inventory', 'goal']);
