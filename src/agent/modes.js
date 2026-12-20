@@ -241,6 +241,8 @@ const modes_list = [
             // night here but sleep refused it ("it's not night and it's not a thunderstorm").
             const night = (t >= 12541 && t <= 23458) || (bot.isRaining && bot.thunderState > 0);
             if (!night) {
+                // A new day: forget last night's failed sleep attempts.
+                if (t < 11000) { this.bedFails = 0; this.failWarned = false; }
                 const homeBase = (settings.protected_areas || [])[0];
                 const hp = bot.entity.position;
                 const homeDist = homeBase ? Math.hypot(hp.x - (homeBase.x1 + homeBase.x2) / 2, hp.z - (homeBase.z1 + homeBase.z2) / 2) : 0;
@@ -282,6 +284,9 @@ const modes_list = [
                 return;
             }
             if (world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 8)) return; // self_defense first
+            // Two failed walks to the bed (e.g. stuck in a cave at night) and the mode stops trying until dawn:
+            // it was retrying every minute with a ~70 s pathfinder timeout each time.
+            if ((this.bedFails || 0) >= 2) { this.retry_after = Date.now() + 60000; return; }
             // 80 blocks: the base bed is ~68 blocks from the near end of the bridge, so 64 would still miss it.
             const bed = world.getNearestBlocksWhere(bot, b => b?.name?.endsWith('_bed') &&
                 b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 80, 1)[0];
@@ -307,7 +312,17 @@ const modes_list = [
             say(agent, 'It is night, going to sleep.');
             bot._nightSleeping = true;
             execute(this, agent, async () => {
-                try { await skills.goToBed(bot); }
+                try {
+                    const ok = await skills.goToBed(bot);
+                    if (!ok) {
+                        this.bedFails = (this.bedFails || 0) + 1;
+                        if (this.bedFails >= 2 && !this.failWarned && agent.agentSystem) {
+                            this.failWarned = true;
+                            agent.agentSystem.handleMessage('system', 'You could not reach your bed tonight (the walk failed twice). Stop trying to sleep: stay inside with the doors shut and use the night for indoor work until morning.', () => false)
+                                .catch(error => console.warn('Bed-fail warning failed:', error.message));
+                        }
+                    }
+                }
                 finally { bot._nightSleeping = false; }
             }, 15 * 60);
         }

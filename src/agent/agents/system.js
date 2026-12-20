@@ -72,8 +72,17 @@ export class AgentSystem {
                 // An owner's private message or a dashboard message cuts the running action short so the bot can answer (not other players' whispers, and not while sleeping).
                 // Do not cut a death-drop recovery short (goToRememberedPlace picks the drops up, 5-minute clock).
                 const label = String(this.agent.actions?.currentActionLabel || '');
-                if(/^\[(?:Private message to [^\]]*\(your owner\)|Dashboard message from ADMIN )/.test(String(message))&&!this.agent.bot?.isSleeping&&this.agent.actions?.executing&&!/goToRememberedPlace|pickupNearbyItems/.test(label))
+                const busy=!this.agent.bot?.isSleeping&&this.agent.actions?.executing&&!/goToRememberedPlace|pickupNearbyItems/.test(label);
+                if(/^\[(?:Private message to [^\]]*\(your owner\)|Dashboard message from ADMIN )/.test(String(message))&&busy)
                     Promise.resolve(this.agent.actions.stop()).catch(()=>{});
+                // Any other player's private message also deserves a prompt answer instead of silence for the
+                // whole length of a gatherMaterials/buildBlueprint call (Teemoplanter's /msg questions sat
+                // unanswered until the action ended, 20 Dec 12:42-12:44 UTC). Cut the action too, at most once
+                // per sender per 20 s so a spammer cannot keep stopping the work.
+                else if(/^\[Private message to /.test(String(message))&&busy) {
+                    const now=Date.now(); this.whisperStops??={};
+                    if(now-(this.whisperStops[source]||0)>20000){ this.whisperStops[source]=now; Promise.resolve(this.agent.actions.stop()).catch(()=>{}); }
+                }
                 return Promise.resolve(this.agent.history?.add(source,message)).then(()=>true);
             }
             // Otherwise messages that arrive while a turn is starting wait in the inbox and are handled
@@ -168,7 +177,13 @@ export class AgentSystem {
             return false;
         }
         requeue();
-        if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
+        if(!result.work_done&&result.chat_response&&!interrupted()) {
+            // Answer everyone who spoke in this batch, not only the last one. Two /msg questions arriving
+            // together (Banzai1943 and Teemoplanter, 20 Dec 12:38 UTC) got one /msg to the last speaker only,
+            // so the owner saw no reply in Minecraft at all.
+            const targets=[...new Set(batch.map(i=>i.source).filter(s=>s&&s!==this.agent.name&&!String(s).startsWith(':')))];
+            for(const target of (targets.length?targets:[source])) await this.say(target,result.chat_response);
+        }
         await this.agent.history.save();
         if(!interrupted()&&result.usedTool&&!result.blocked) this.continuePlan();
         return result.usedTool;

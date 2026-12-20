@@ -1161,6 +1161,30 @@ function nearestChest(bot) {
     return world.getNearestBlocks(bot, CHEST_BLOCKS, 32, 1)[0] ?? null;
 }
 
+// Open the nearest chests/barrels (within `range`, at most `max`) once and record what they hold in the chest
+// memory. The memory is only as fresh as the last view/take/put: the owners also put things in the base chests,
+// and the bot had been deciding from stale lists (e.g. "no iron gear in the chest" when the chest had changed).
+export async function refreshNearbyChests(bot, { range = 32, max = 4 } = {}) {
+    assertActionOwner(bot);
+    const chests = world.getNearestBlocks(bot, CHEST_BLOCKS, range, max);
+    const seen = [];
+    for (const chest of chests) {
+        if (bot.interrupt_code) break;
+        try {
+            if (bot.entity.position.distanceTo(chest.position) > 3) {
+                if (!await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2)) continue;
+            }
+            const container = await bot.openContainer(chest);
+            recordChest(bot, chest, container);
+            const counts = {};
+            for (const it of container.containerItems()) counts[it.name] = (counts[it.name] || 0) + it.count;
+            seen.push({ pos: chest.position, items: counts });
+            await container.close();
+        } catch (error) { if (bot.interrupt_code || /interrupt|cancel/i.test(String(error?.message))) break; }
+    }
+    return seen;
+}
+
 export async function putInChest(bot, itemName, num=-1) {
     assertActionOwner(bot);
     /**
@@ -1215,39 +1239,44 @@ export async function takeFromChest(bot, itemName, num=-1) {
      * @example
      * await skills.takeFromChest(bot, "oak_log");
      * **/
-    let chest = nearestChest(bot);
-    if (!chest) {
+    // Several chests sit around the base: look through the nearest ones until one actually holds the item
+    // (the nearest chest was wrong about what the bot needed - taking "spruce_log" from a chest without any).
+    const chests = world.getNearestBlocks(bot, CHEST_BLOCKS, 32, 6);
+    if (!chests.length) {
         log(bot, `Could not find a chest or barrel nearby.`);
         return false;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    
-    // Find all matching items in the chest
-    let matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
-    if (matchingItems.length === 0) {
-        log(bot, `Could not find any ${itemName} in the chest.`);
+    let totalTaken = 0;
+    let wanted = num;
+    let looked = 0;
+    for (const chest of chests) {
+        if (bot.interrupt_code) break;
+        assertActionOwner(bot);
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        looked++;
+        const matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
+        if (matchingItems.length === 0) { await chestContainer.close(); continue; }
+        const totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
+        let remaining = wanted === -1 ? totalAvailable : Math.min(wanted, totalAvailable);
+        let takenHere = 0;
+        for (const item of matchingItems) {
+            if (remaining <= 0) break;
+            const toTakeFromSlot = Math.min(remaining, item.count);
+            await chestContainer.withdraw(item.type, null, toTakeFromSlot);
+            takenHere += toTakeFromSlot;
+            totalTaken += toTakeFromSlot;
+            remaining -= toTakeFromSlot;
+        }
+        recordChest(bot, chest, chestContainer);
         await chestContainer.close();
+        if (wanted !== -1) wanted -= takenHere;
+        if (wanted <= 0) break;
+    }
+    if (totalTaken === 0) {
+        log(bot, `Could not find any ${itemName} in the ${looked} nearby chest${looked > 1 ? 's' : ''}.`);
         return false;
     }
-    
-    let totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
-    let remaining = num === -1 ? totalAvailable : Math.min(num, totalAvailable);
-    let totalTaken = 0;
-    
-    // Take items from each slot until we've taken enough or run out
-    for (const item of matchingItems) {
-        if (remaining <= 0) break;
-        
-        let toTakeFromSlot = Math.min(remaining, item.count);
-        await chestContainer.withdraw(item.type, null, toTakeFromSlot);
-        
-        totalTaken += toTakeFromSlot;
-        remaining -= toTakeFromSlot;
-    }
-    
-    recordChest(bot, chest, chestContainer);
-    await chestContainer.close();
     log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
     return totalTaken > 0;
 }
@@ -1670,7 +1699,11 @@ async function goToGoalForReal(bot, goal) {
     // generous time based on the distance, then stop the search and report instead of hanging the action.
     const gx = Number.isFinite(goal?.x) ? goal.x : bot.entity.position.x;
     const gz = Number.isFinite(goal?.z) ? goal.z : bot.entity.position.z;
-    const walkMs = Math.max(30000, Math.min(180000, Math.ceil(Math.hypot(gx - bot.entity.position.x, gz - bot.entity.position.z) * 2000)));
+    const gy = Number.isFinite(goal?.y) ? goal.y : bot.entity.position.y;
+    // Climbing out of a cave is slow: count the vertical climb too (a 34-block bed walk from y62 gave 69 s and
+    // stopped a third of the way up the stairs), and allow up to 4 minutes.
+    const climb = Math.abs(gy - bot.entity.position.y);
+    const walkMs = Math.max(30000, Math.min(240000, Math.ceil(Math.hypot(gx - bot.entity.position.x, gz - bot.entity.position.z) * 2000 + climb * 3000)));
     let walkTimer;
     try {
         await Promise.race([
@@ -2227,11 +2260,29 @@ export async function goToBed(bot) {
      **/
     // Sleeping only works at night (or in a thunderstorm): the same range mineflayer's bot.sleep accepts.
     // Checking here, before walking to a bed, saves the trip and stops the daytime goToBed loop cold.
-    const timeOfDay = bot.time?.timeOfDay;
-    const canSleep = timeOfDay == null || (timeOfDay >= 12541 && timeOfDay <= 23458) || (bot.isRaining && bot.thunderState > 0);
-    if (!canSleep) {
+    // Sleeping only works at night (or in a thunderstorm): the same range mineflayer's bot.sleep accepts.
+    // timeOfDay runs 0..24000: 0 is sunrise, 6000 noon, 12541 sunset/dusk, 18000 midnight, 23458 the end of night.
+    const canSleepNow = () => {
+        const t = bot.time?.timeOfDay;
+        return t == null || (t >= 12541 && t <= 23458) || (bot.isRaining && bot.thunderState > 0);
+    };
+    if (!canSleepNow()) {
+        const t = bot.time?.timeOfDay ?? 0;
+        const ticksToDusk = (12541 - t + 24000) % 24000;
+        if (ticksToDusk > 0 && ticksToDusk <= 600) {
+            // The model calls goToBed a few seconds before dusk (time 11854-12290 in the trace, 35 s early). Wait
+            // for night to fall instead of refusing and making it go round again.
+            log(bot, `Dusk is about ${Math.ceil(ticksToDusk / 20)} s away - waiting for night to fall, then sleeping.`);
+            const until = Date.now() + ticksToDusk * 50 + 500;
+            while (Date.now() < until && !bot.interrupt_code && !canSleepNow()) await new Promise(r => setTimeout(r, 500));
+            if (bot.interrupt_code) return false;
+        }
+    }
+    if (!canSleepNow()) {
         bot._daytimeBedRefusals = (bot._daytimeBedRefusals || 0) + 1;
-        log(bot, `It is daytime (time ${Math.round(timeOfDay)}) - sleeping is impossible now. Do NOT call goToBed again before dusk: do the daytime steps of <task_plan> instead.` +
+        const t = bot.time?.timeOfDay ?? 0;
+        const secToDusk = Math.round(((12541 - t + 24000) % 24000) / 20);
+        log(bot, `It is daytime (time ${Math.round(t)}; dusk in about ${secToDusk} s) - sleeping is impossible now. Do NOT call goToBed again before dusk: do the daytime steps of <task_plan> instead.` +
             (bot._daytimeBedRefusals >= 2 ? ` (goToBed has now been refused ${bot._daytimeBedRefusals} times today - calling it again is a mistake.)` : ''));
         return false;
     }

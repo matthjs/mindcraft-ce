@@ -1,7 +1,7 @@
 import * as mc from '../../utils/mcdata.js';
 import * as world from './world.js';
 import { assertActionOwner, actionContext } from '../action_context.js';
-import { log, collectBlockResult, craftRecipe, smeltItem, takeFromChest, placeBlock, breakBlockAt, pickupNearbyItems, goToPosition } from './skills.js';
+import { log, collectBlockResult, craftRecipe, smeltItem, takeFromChest, refreshNearbyChests, placeBlock, breakBlockAt, pickupNearbyItems, goToPosition } from './skills.js';
 import { chopTree } from './choptree.js';
 import { withinBaseBuffer, isProtected } from '../../utils/protected_areas.js';
 
@@ -250,13 +250,29 @@ export async function gatherMaterials(bot, needs) {
     assertActionOwner(bot);
     const report = [];
     const unknown = [];
-    // 0. Chests first: what is already banked in a chest nearby (from the chest memory: viewChest/putInChest/
-    // takeFromChest updates it) does not need gathering. Take what the job needs out of the chest, then work
-    // out the rest of the plan from what is now carried.
+    // 0. Chests first: open the nearby chests so the chest memory is fresh (the owners add things to them too),
+    // then take what the job needs - the finished parts AND their ingredients (cobblestone, logs, coal...):
+    // the base chests held ~1600 cobblestone and logs that were being gathered from the world instead.
+    try { await refreshNearbyChests(bot, { range: 48, max: 4 }); bot.output = ''; } catch (error) { assertActionOwner(bot); }
     try {
         for (const [item, n] of Object.entries(needs || {})) {
             const want = n - (counts(bot)[item] || 0);
             if (want > 0) await takeFromNearbyChest(bot, item, want, report);
+        }
+        // Then the raw ingredients the remaining plan needs: two passes (taking raw items changes the plan).
+        for (let pass = 0; pass < 2; pass++) {
+            const p0 = resolveNeeds(needs, counts(bot));
+            const wants = {};
+            for (const [item, n] of Object.entries(p0.raw)) wants[item] = (wants[item] || 0) + n;
+            for (const { input, n } of p0.smelt) wants[input] = (wants[input] || 0) + n;
+            for (const { input, n } of p0.strips || []) wants[input] = (wants[input] || 0) + n;
+            let tookAny = false;
+            for (const [item, n] of Object.entries(wants)) {
+                const want = Math.ceil(n - (counts(bot)[item] || 0));
+                if (want <= 0) continue;
+                if (await takeFromNearbyChest(bot, item, want, report) > 0) tookAny = true;
+            }
+            if (!tookAny) break;
         }
     } catch (error) { assertActionOwner(bot); }
     let plan = resolveNeeds(needs, counts(bot));
