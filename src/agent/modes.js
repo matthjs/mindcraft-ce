@@ -228,7 +228,7 @@ const modes_list = [
     },
     {
         name: 'night_sleep',
-        description: 'At night (or in a thunderstorm) go to sleep in a free bed within 32 blocks. Interrupts all actions; tool actions wait until the bot is awake again.',
+        description: 'At night (or in a thunderstorm) go to sleep in a free bed within 80 blocks. Interrupts all actions; tool actions wait until the bot is awake again.',
         interrupts: ['all'],
         on: true,
         active: false,
@@ -282,15 +282,16 @@ const modes_list = [
                 return;
             }
             if (world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 8)) return; // self_defense first
+            // 80 blocks: the base bed is ~68 blocks from the near end of the bridge, so 64 would still miss it.
             const bed = world.getNearestBlocksWhere(bot, b => b?.name?.endsWith('_bed') &&
-                b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 32, 1)[0];
+                b.getProperties?.().part !== 'foot' && b.getProperties?.().occupied !== true && !world.isVillagerBed(bot, b), 80, 1)[0];
             if (!bed) {
-                if (!this.logged_no_bed) { console.log('[night_sleep] night, but no free non-villager bed within 32 blocks'); this.logged_no_bed = true; }
+                if (!this.logged_no_bed) { console.log('[night_sleep] night, but no free non-villager bed within 80 blocks'); this.logged_no_bed = true; }
                 // No bed in reach: the owner's rule is no travelling or gathering at night (mobs, caves). Tell the
                 // running job once per night; it arrives between steps like an owner message.
                 if (!this.warned_tonight && agent.agentSystem) {
                     this.warned_tonight = true;
-                    agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 32 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and use the night for the steps of <task_plan> that can be done there: design or improve blueprints (saveBlueprint), craft the parts they need, smelt, store loot. Do not just wait. Continue the outdoor steps at morning. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
+                    agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 80 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and use the night for the steps of <task_plan> that can be done there: design or improve blueprints (saveBlueprint), craft the parts they need, smelt, store loot. Do not just wait. Continue the outdoor steps at morning. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
                         .catch(error => console.warn('Night warning failed:', error.message));
                     // Cut the running job short so the bot reads the warning now, like the dusk warning - a
                     // long buildBlueprint or gatherMaterials otherwise runs on into the dark. Death-drop

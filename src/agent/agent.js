@@ -223,11 +223,30 @@ export class Agent {
         const t = this.bot.time?.timeOfDay ?? 0;
         const night = t >= 12541 && t <= 23458;         // same range mineflayer's sleep accepts
         // After respawning the bot is almost always empty-handed. Walking back at a ranged mob with no shield
-        // or armor is how the 21:12-21:15 skeleton loop happened: the chest kit comes first.
+        // or armor is how the 21:12-21:15 skeleton loop happened; and at 11:53-11:56 UTC it ran out for drops
+        // three times in three minutes with nothing in its hands. So the recovery is a hard veto, checked in
+        // code, when the bot cannot arm itself (no weapon carried and none in the base chests) or, against a
+        // ranged killer, has no shield/armor (carried or in the chest).
         const inv = this.bot.inventory?.items?.() ?? [];
         const hasShield = inv.some(i => i.name === 'shield');
         const hasArmor = inv.some(i => /_(helmet|chestplate|leggings|boots)$/.test(i.name));
-        const gearFirst = ranged && !hasShield && !hasArmor;
+        const hasWeapon = inv.some(i => /_(sword|axe)$/.test(i.name));
+        const stock = {};
+        try {
+            for (const c of (this.memory_bank.chestList?.() || [])) {
+                const [cx, , cz] = String(c.pos).split(',').map(Number);
+                if (!Number.isFinite(cx) || Math.hypot(cx - p.x, cz - p.z) > 64) continue;
+                for (const [k, n] of Object.entries(c.items || {})) stock[k] = (stock[k] || 0) + n;
+            }
+        } catch {}
+        const stockWeapon = ['netherite_sword', 'diamond_sword', 'iron_sword', 'stone_sword', 'wooden_sword', 'iron_axe', 'stone_axe', 'wooden_axe', 'diamond_axe']
+            .some(w => (stock[w] || 0) > 0);
+        const stockDefence = Object.keys(stock).some(k => k === 'shield' || /_(helmet|chestplate|leggings|boots)$/.test(k));
+        const canArm = hasWeapon || stockWeapon;
+        const armoured = hasShield || hasArmor || stockDefence;
+        const gearFirst = !!ranged && !armoured && canArm;      // can still go, but only via the chest kit first
+        const unarmed = !canArm;                                 // nothing to fight with at all
+        const bareVsRanged = !!ranged && !armoured;             // a ranged mob vs nothing
         // Death spiral: twice or more in the last 10 minutes means the area is lethal right now (and the bot is
         // respawning empty each time) - never run back out for drops. Also covers dying again near where the
         // last recovery was attempted (the drops were 15-20 blocks apart in the 21:12-21:15 loop, so the
@@ -238,17 +257,20 @@ export class Agent {
         const spiral = this._deathTimes.length >= 2;
         const prev = this._lastRecoveryAttempt;
         const sameSpot = !!(prev && now - prev.at < 10 * 60 * 1000 && Math.hypot(prev.pos[0] - dx, prev.pos[2] - dz) < 40 && Math.abs(prev.pos[1] - dy) < 16);
-        // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. The spiral
-        // and same-spot guards are hard vetoes; night and a dangerous killer are cautions, not vetoes.
-        const worthwhile = !spiral && !sameSpot && estSec + gearSec + 15 <= remaining;
+        // Generous: try for it whenever the walk can make it in time after grabbing minimal gear. The spiral,
+        // same-spot, unarmed and bare-vs-ranged checks are hard vetoes; night and a dangerous killer are
+        // cautions, not vetoes.
+        const worthwhile = !spiral && !sameSpot && !unarmed && !bareVsRanged && estSec + gearSec + 15 <= remaining;
         if (worthwhile) this._lastRecoveryAttempt = { pos: drop.slice(), at: now };
         const cautions = [];
         if (dropDy > 8) cautions.push(`the spot is ${Math.round(dropDy)} blocks ${dy < p.y ? 'below' : 'above'} you (a cave or cliff, mobs inside) - go in armed and lit, and turn back if it is too dangerous`);
         if (foe) cautions.push(`a ${foe[0].toLowerCase()} killed you and may still be there - carry a sword and shield and do not stop to fight unless cornered`);
-        if (gearFirst) cautions.push(`a ${ranged[0].toLowerCase()} killed you and you respawned with no armor and no shield - do NOT walk out bare: take armor, a shield, a sword/axe and food from the base chest first`);
+        if (gearFirst) cautions.push(`a ${ranged[0].toLowerCase()} killed you - do NOT walk out bare: take armor, a shield, a sword/axe and food from the base chest FIRST`);
         const reasons = [];
         if (spiral) reasons.push(`you have died ${this._deathTimes.length} times in the last 10 minutes - stop going back for drops: gear up, eat and light the area at the base first`);
         else if (sameSpot) reasons.push('you already died once going back for that spot - do not run back into it');
+        if (unarmed) reasons.push('you have no weapon (none carried, none in the base chest) - you cannot fight, so the drops are not worth a certain death: craft a stone sword or fetch a weapon first');
+        if (bareVsRanged) reasons.push(`a ${ranged[0].toLowerCase()} killed you and you have neither shield nor armor (nor any in the base chest) - going back bare would just die again`);
         if (estSec + gearSec + 15 > remaining) reasons.push(`${Math.round(dist)} blocks away: ~${estSec} s to walk there, but the drops vanish in about ${remaining} s`);
         // Night is not a reason to give up: the bot respawns next to its bed, and sleeping skips the night in a
         // few seconds of real time while the 5-minute drop clock only advances in real time.

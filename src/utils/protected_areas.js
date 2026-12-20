@@ -130,7 +130,7 @@ function closeWhatYouOpen(bot, agentRef) {
             const prev = opened.get(key);
             if (now?.getProperties?.().open === true) opened.set(key, {
                 pos: block.position.clone?.() ?? block.position, at: Date.now(),
-                passed: prev?.passed ?? false, nagged: prev?.nagged ?? 0,
+                passed: prev?.passed ?? false, nagged: prev?.nagged ?? 0, nags: prev?.nags ?? 0,
             });
             else opened.delete(key);
         }, 300);
@@ -163,8 +163,11 @@ function closeWhatYouOpen(bot, agentRef) {
                         await bot.activateBlock(block); // our own wrapper: records it as closed
                         console.log(`[close] closed ${block.name} at ${pos}`);
                     } catch (error) { console.warn('[close] failed:', error.message); opened.set(key, item); }
-                } else if (Date.now() - (item.nagged || 0) > 30000) {
+                } else if ((item.nags || 0) < 3 && Date.now() - (item.nagged || 0) > 30000) {
+                    // At most 3 reminders per opening: when the bot cannot close it (stuck useOn, door blocked)
+                    // the old endless 30 s nags burned a whole daylight window on 20 Dec.
                     item.nagged = Date.now();
+                    item.nags = (item.nags || 0) + 1;
                     console.log(`[close] left ${block.name} open at ${pos} - telling the bot to go back`);
                     agentRef.agent?.agentSystem?.handleMessage('system', `You opened the ${block.name} at (${pos.x}, ${pos.y}, ${pos.z}) and walked away leaving it OPEN. Go back and close it now (villagers/animals can escape), then continue.`, () => false).catch(() => {});
                 }
@@ -181,6 +184,11 @@ export function protectAreas(bot, agentRef = {}) {
     guardMethod(bot, 'dig', block => {
         const area = isProtected(block?.position);
         if (area && isHarvestable(bot, block)) return null;
+        // Doors and gates in the base belt (the 24-block margin around the protected box, which includes the
+        // base entrance at (-324,101,346)) are never broken - the bot broke its own front door with
+        // collectBlocks when useOn failed. Only an owner unlocking the base lifts this.
+        if (OPENABLE(block?.name) && block.position && withinBaseBuffer(block.position) && Date.now() >= unlockedUntil)
+            return `Refused: ${block.name} at ${block.position} is a door or gate at the base - never break it. To close it, useOn it (stand beside it, not inside the doorway).`;
         return area && `Refused: ${block.name} at ${block.position} is part of the protected ${area.name ?? 'area'}. Never break blocks there; gather materials elsewhere or from chests.`;
     });
     // The base is not changed unless an owner unlocks it ("unlock base"): no block may be placed inside a

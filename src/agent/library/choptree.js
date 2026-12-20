@@ -117,7 +117,8 @@ export async function chopTree(bot, x = null, y = null, z = null) {
         // No sapling carried: the felled tree's own leaves drop saplings. Break a few (up to 48) until one drops.
         const leavesName = type === 'crimson_stem' ? 'nether_wart_block' : type === 'warped_stem' ? 'warped_wart_block' : type.replace(/_log$/, '_leaves');
         const top = byY[byY.length - 1] ?? start.position;
-        const leafPos = bot.findBlocks({ matching: b => b.name === leavesName && b.position.distanceTo(top) <= 9, maxDistance: 10, count: 48 });
+        // Searched from the tree top (the bot stands at the trunk base; the canopy is out of its own search range).
+        const leafPos = bot.findBlocks({ point: top, matching: b => b.name === leavesName, maxDistance: 8, count: 48 });
         let brokenLeaves = 0;
         for (const lp of leafPos) {
             if (bot.interrupt_code || carriesSapling()) break;

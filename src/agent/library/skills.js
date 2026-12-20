@@ -1172,8 +1172,10 @@ export async function putInChest(bot, itemName, num=-1) {
      * @example
      * await skills.putInChest(bot, "oak_log");
      **/
-    let chest = nearestChest(bot);
-    if (!chest) {
+    // Try the nearby chests in turn: when the nearest one is full ("destination full" - the base chests held
+    // ~1600 cobblestone and refused more) the item goes into the next chest or barrel within 32 blocks.
+    const chests = world.getNearestBlocks(bot, CHEST_BLOCKS, 32, 6);
+    if (!chests.length) {
         log(bot, `Could not find a chest or barrel nearby.`);
         return false;
     }
@@ -1183,13 +1185,23 @@ export async function putInChest(bot, itemName, num=-1) {
         return false;
     }
     let to_put = num === -1 ? item.count : Math.min(num, item.count);
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    await chestContainer.deposit(item.type, null, to_put);
-    recordChest(bot, chest, chestContainer);
-    await chestContainer.close();
-    log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
-    return true;
+    for (const chest of chests) {
+        assertActionOwner(bot);
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        try {
+            await chestContainer.deposit(item.type, null, to_put);
+            recordChest(bot, chest, chestContainer);
+            await chestContainer.close();
+            log(bot, `Successfully put ${to_put} ${itemName} in the chest at (${chest.position.x}, ${chest.position.y}, ${chest.position.z}).`);
+            return true;
+        } catch (error) {
+            await chestContainer.close().catch(() => {});
+            if (!/full|destination|space|room/i.test(String(error?.message))) throw error;
+        }
+    }
+    log(bot, `All ${chests.length} nearby chests are full - could not store ${to_put} ${itemName}. Place a new chest or barrel (or clear space in one) and store it there.`);
+    return false;
 }
 
 export async function takeFromChest(bot, itemName, num=-1) {
@@ -2230,9 +2242,9 @@ export async function goToBed(bot) {
         const { part, occupied } = block.getProperties?.() ?? {};
         return part !== 'foot' && occupied !== true && !world.isVillagerBed(bot, block);
     };
-    const [found] = world.getNearestBlocksWhere(bot, freeBed, 32, 1);
+    const [found] = world.getNearestBlocksWhere(bot, freeBed, 80, 1);
     if (!found) {
-        log(bot, `No free bed of your own within 32 blocks (beds near villagers are theirs and never count). Do not retry goToBed tonight: wait out the night inside the base doing safe work, and get your own bed (3 wool + 3 planks) by day.`);
+        log(bot, `No free bed of your own within 80 blocks (beds near villagers are theirs and never count). Do not retry goToBed tonight: wait out the night inside the base doing safe work, and get your own bed (3 wool + 3 planks) by day.`);
         return false;
     }
     const loc = found.position;
@@ -3004,9 +3016,14 @@ export async function useToolOn(bot, toolName, targetName) {
     const viewBlocked = () => {
         const blockInView = bot.blockAtCursor(5);
         const headPos = bot.entity.position.offset(0, bot.entity.height, 0);
-        return blockInView && 
-            !blockInView.position.equals(block.position) && 
-            blockInView.position.distanceTo(headPos) < block.position.distanceTo(headPos);
+        if (!blockInView || blockInView.position.equals(block.position)) return false;
+        // A door is two blocks tall: looking at the lower half from standing height the ray hits the UPPER
+        // half first. That other half of the same door is not "in the way" - clicking either half opens or
+        // closes it. (This was why useOn on the base door failed with "Block spruce_door is in the way".)
+        if (/_door$/.test(block.name) && blockInView.name === block.name &&
+            blockInView.position.x === block.position.x && blockInView.position.z === block.position.z &&
+            Math.abs(blockInView.position.y - block.position.y) === 1) return false;
+        return blockInView.position.distanceTo(headPos) < block.position.distanceTo(headPos);
     }
     const blockInView = bot.blockAtCursor(5);
     if (viewBlocked()) {

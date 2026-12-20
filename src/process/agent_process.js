@@ -20,6 +20,8 @@ export class AgentProcess {
         this.running = true;
         this.stopping = false;
         this.restartRequested = false;
+        if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
+        this._lastStart = Date.now();
 
         let args = [init_agent_path, this.name];
         args.push('-n', this.name);
@@ -38,7 +40,6 @@ export class AgentProcess {
             env: agentEnv,
         });
 
-        let last_restart = Date.now();
         agentProcess.on('exit', (code, signal) => {
             console.log(`Agent process exited with code ${code} and signal ${signal}`);
             this.running = false;
@@ -56,14 +57,27 @@ export class AgentProcess {
             }
 
             if (this.restartsAfter(code, signal)) {
-                // agent must run for at least 10 seconds before restarting
-                if (Date.now() - last_restart < 10000) {
-                    console.error(`Agent process exited too quickly and will not be restarted.`);
-                    return;
+                const uptime = Date.now() - this._lastStart;
+                // A process that fails within 10 s (the Minecraft server is down or restarting, the proxy cannot
+                // connect) is retried with backoff - 30 s, 60 s, 2 min, ... up to 5 min - instead of giving up.
+                // One quick failure after the 03:05 UTC server restart kept the agent offline for 8 hours.
+                if (uptime < 10000) this._quickFails = (this._quickFails || 0) + 1;
+                else this._quickFails = 0;
+                const delay = this._quickFails === 0 ? 0 : Math.min(5 * 60 * 1000, 30000 * 2 ** (this._quickFails - 1));
+                const restart = () => {
+                    if (this.stopping) return;
+                    this._retryTimer = null;
+                    console.log('Restarting agent...');
+                    this.start(true, 'Agent process restarted.', count_id, this.port);
+                };
+                if (delay > 0) {
+                    console.error(`Agent process exited after ${Math.round(uptime / 1000)} s (attempt ${this._quickFails}); retrying in ${Math.round(delay / 1000)} s.`);
+                    this._retryTimer = setTimeout(restart, delay);
+                    this._retryTimer.unref?.();
+                } else {
+                    console.log('Restarting agent...');
+                    restart();
                 }
-                console.log('Restarting agent...');
-                this.start(true, 'Agent process restarted.', count_id, this.port);
-                last_restart = Date.now();
             }
         });
 
@@ -84,6 +98,7 @@ export class AgentProcess {
 
     stop() {
         this.restartRequested = false;
+        if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
         this._stopCurrent();
     }
 

@@ -2,6 +2,7 @@ import BaseTool from "../base_tool.js";
 import CommandProperty from "../property.js";
 import { saveBlueprint, buildBlueprint, designStructure, blueprintNeeds } from "../../library/blueprint.js";
 import { gatherMaterials } from "../../library/materials.js";
+import * as world from "../../library/world.js";
 
 const partsProp = new CommandProperty("parts",
     'The structure as a list of parts (absolute coordinates, inclusive). Forms: {"box":[x1,y1,z1,x2,y2,z2],"block":"stone_bricks","hollow":false,"replace":false}; ' +
@@ -47,6 +48,16 @@ export class BuildBlueprintTool extends BaseTool {
 
     async execute(agent, name, maxBlocks = 150) {
         const n = Math.max(0, Math.min(400, Number.isFinite(Number(maxBlocks)) ? Math.floor(Number(maxBlocks)) : 150));
+        const bot = agent.bot;
+        // Last call for this blueprint placed nothing and reported missing materials; if the inventory still has
+        // none of those, this call would do exactly the same (the model repeated it 3x in 10 s on 20 Dec).
+        const last = bot?._lastBlueprint;
+        if (last && last.name === name && last.placed === 0 && last.cleared === 0 && last.missing?.length) {
+            const inv = world.getInventoryCounts(bot);
+            if (last.missing.every(([item]) => !(inv[item] > 0))) {
+                return `buildBlueprint "${name}" not run: the last call placed 0 and you still have none of the missing materials (${last.missing.map(([i, c]) => `${c} ${i}`).join(', ')}). Call gatherMaterials ${name} first (or get those items), then call buildBlueprint again.`;
+            }
+        }
         return await agent.actions.runAction('action:buildBlueprint',
             async () => { await buildBlueprint(agent.bot, agent.name, name, n); }, { timeout: 20 });
     }

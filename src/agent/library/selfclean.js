@@ -6,7 +6,9 @@ import { isProtected } from '../../utils/protected_areas.js';
 // high log, a block to bridge a gap). Track every scaffold block that appears near the bot during the call and
 // take it down again afterwards, so the bot never leaves towers or stray blocks behind. Only blocks that were
 // air/natural ground cover before and are plain scaffolding (cobblestone, dirt) and outside the base count.
-const SCAFFOLD = new Set(['cobblestone', 'dirt']);
+// Any plain block the pathfinder tends to grab for scaffolding. Only blocks that were air/open before and were
+// placed during this one skill call are tracked, so natural terrain is never touched.
+const SCAFFOLD = new Set(['cobblestone', 'dirt', 'stone', 'cobbled_deepslate', 'netherrack', 'andesite', 'diorite', 'granite', 'sand', 'gravel', 'oak_planks', 'spruce_planks']);
 const wasOpen = b => !b || b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air' ||
     /grass$|snow$|fern$|_flower$|_sapling$|dead_bush$/.test(b.name || '');
 

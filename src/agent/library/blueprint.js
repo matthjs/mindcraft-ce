@@ -179,6 +179,8 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
         bot.output = '';
     }
     const s = summary(bot, cells);
+    // Remember the last result so the tool wrapper can refuse an identical repeat that can only place 0.
+    bot._lastBlueprint = { name, placed, cleared, done: s.done, total: s.total, missing: s.missing.slice() };
     let msg = `buildBlueprint "${name}": placed ${placed}, cleared ${cleared}` + (failed ? `, ${failed} failed (no support/reach - they are retried next call)` : '') +
         (blocked ? `, ${blocked} spots hold other blocks (add "replace":true to that part to swap them)` : '') +
         `. Progress ${s.done}/${s.total}.`;
