@@ -1,8 +1,11 @@
 import * as mc from "../../utils/mcdata.js";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
+import { dirname } from 'path';
 import * as world from "./world.js";
 import { collectBlocks, isUnripeCrop } from './mining.js';
 import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '../action_context.js';
 import pf from 'mineflayer-pathfinder';
+import recipeLoader from 'prismarine-recipe';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
 import { trace } from '../../utils/trace.js';
@@ -129,7 +132,17 @@ export async function craftRecipe(bot, itemName, num=1) {
     };
     try {
     if (!recipes || recipes.length === 0) {
-        log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
+        // Say what this version's recipes really need. The old wording came from a recipe table that lists
+        // only oak_planks (and "any planks" recipes were reported as "oak_planks"), which sent the bot hunting
+        // for oak logs while it carried spruce planks.
+        let need = '';
+        try {
+            const { Recipe } = recipeLoader(bot.registry);
+            const opts = [...new Set(Recipe.find(mc.getItemId(itemName), null).map(r =>
+                Object.entries(mc.ingredientsFromPrismarineRecipe(r)).map(([n, c]) => `${Math.abs(c)} ${n}`).join(' + ')).filter(s => s && !/^0 /.test(s)))];
+            if (opts.length) need = ' Recipes need: ' + (opts.length > 4 ? opts.slice(0, 3).join('  OR  ') + '  OR  another wood variant (e.g. any planks/logs of the same kind).' : opts.join('  OR  ') + '.');
+        } catch {}
+        log(bot, `You do not have the resources to craft a ${itemName}.${need || ` It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`}`);
         return false;
     }
     
@@ -147,7 +160,19 @@ export async function craftRecipe(bot, itemName, num=1) {
     const inventory = world.getInventoryCounts(bot); //Items in the agents inventory
     const plan = mc.planCrafts(inventory, recipes.map(recipe => mc.ingredientsFromPrismarineRecipe(recipe)), num);
     for (const step of plan.crafts) {
-        await bot.craft(recipes[step.recipe], step.num, craftingTable);
+        try { await bot.craft(recipes[step.recipe], step.num, craftingTable); }
+        catch (error) {
+            if (String(error?.message) === 'missing ingredient') {
+                // Diagnose: bot.craft looks ingredients up in the inventory window; say exactly what it saw.
+                const r = recipes[step.recipe];
+                const nm = x => x == null ? '?' : `${mc.getItemName(x.id)}${x.metadata == null ? '' : '@' + x.metadata}${x.count ? 'x' + x.count : ''}`;
+                const shape = r.inShape ? r.inShape.map(row => row.map(nm).join(',')).join(' / ') : '';
+                const ing = r.ingredients ? r.ingredients.map(nm).join(',') : '';
+                const inv = bot.inventory;
+                console.warn(`[craft] ${itemName} x${step.num} failed: missing ingredient; recipe shape=[${shape}] ing=[${ing}] delta=[${(r.delta || []).map(nm).join(',')}]; counts=${JSON.stringify(world.getInventoryCounts(bot))}; selected=${inv?.selectedItem ? inv.selectedItem.name : 'none'}; invWindow=${inv ? `${inv.inventoryStart}..${inv.inventoryEnd} slots=${inv.slots?.length}` : 'none'}; slots: ${(inv?.slots || []).map((it, i) => it ? `${i}:${it.name}x${it.count}` : null).filter(Boolean).slice(0, 50).join(' ')}`);
+            }
+            throw error;
+        }
     }
     if (plan.num < num) {
         const missing = plan.limitingResources.join(' and ');
@@ -2737,6 +2762,63 @@ function stringifyItem(bot, item) {
     return text;
 }
 
+// ---- Straight-down dig holes: recorded and capped again ------------------------------------------------
+// digDown leaves a 1x1 hole in the ground. The surface cell of each shaft is written to
+// bots/<name>/holes.json; capShafts puts a filler block back in that cell once the bot is back on the surface
+// (called at the end of goToSurface), so no open holes are left behind.
+const holeFile = bot => {
+    const name = bot?._agentRef?.agent?.name;
+    return name ? `./bots/${name}/holes.json` : null;
+};
+function loadShafts(bot) {
+    const f = holeFile(bot);
+    if (!f) return [];
+    try { if (existsSync(f)) return JSON.parse(readFileSync(f, 'utf8')) || []; } catch {}
+    return [];
+}
+function saveShafts(bot, list) {
+    const f = holeFile(bot);
+    if (!f) return;
+    try { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(list.slice(-40), null, 1)); } catch {}
+}
+export function recordShaft(bot, top) {
+    if (!top) return;
+    const list = loadShafts(bot);
+    if (list.some(h => h.x === top.x && h.y === top.y && h.z === top.z)) return;
+    list.push({ x: top.x, y: top.y, z: top.z, at: Date.now() });
+    saveShafts(bot, list);
+}
+export async function capShafts(bot, { range = 48, max = 4 } = {}) {
+    let list = loadShafts(bot);
+    if (!list.length) return 0;
+    const FILLER = ['cobblestone', 'dirt', 'stone', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'netherrack', 'sand', 'gravel'];
+    let capped = 0;
+    const keep = [];
+    for (const h of list) {
+        if (capped >= max) { keep.push(h); continue; }
+        const pos = new Vec3(h.x, h.y, h.z);
+        const me = bot.entity.position;
+        const d = me.distanceTo(pos);
+        if (d > range) { keep.push(h); continue; }
+        const b = bot.blockAt(pos);
+        if (!b) { keep.push(h); continue; }                       // not loaded: try another time
+        if (b.name !== 'air' && b.name !== 'cave_air') continue;  // already covered
+        // Never seal ourselves in: the bot must not stand in or below the shaft.
+        if (Math.abs(me.x - (h.x + 0.5)) < 1 && Math.abs(me.z - (h.z + 0.5)) < 1 && me.y < h.y + 1) { keep.push(h); continue; }
+        const filler = FILLER.find(n => bot.inventory.items().some(i => i.name === n));
+        if (!filler) { keep.push(h); continue; }
+        try {
+            assertActionOwner(bot);
+            if (d > 4) await goToPosition(bot, h.x, h.y + 1, h.z, 2);
+            const ok = await placeBlock(bot, filler, h.x, h.y, h.z, 'bottom', false);
+            if (ok) { capped++; log(bot, `Filled in the dig hole at (${h.x}, ${h.y}, ${h.z}) with ${filler}.`); continue; }
+        } catch (error) { assertActionOwner(bot); }
+        keep.push(h);
+    }
+    saveShafts(bot, keep);
+    return capped;
+}
+
 export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
@@ -2749,20 +2831,28 @@ export async function digDown(bot, distance = 10) {
      **/
 
     let start_block_pos = bot.blockAt(bot.entity.position).position;
+    let topBroken = null;
+    const done = (result) => {
+        if (topBroken) {
+            recordShaft(bot, topBroken);
+            log(bot, `Note: the hole at (${topBroken.x}, ${topBroken.y}, ${topBroken.z}) is filled in again when you are back at the surface (goToSurface).`);
+        }
+        return result;
+    };
     for (let i = 1; i <= distance; i++) {
         const targetBlock = bot.blockAt(start_block_pos.offset(0, -i, 0));
         let belowBlock = bot.blockAt(start_block_pos.offset(0, -i-1, 0));
 
         if (!targetBlock || !belowBlock) {
             log(bot, `Dug down ${i-1} blocks, but reached the end of the world.`);
-            return true;
+            return done(true);
         }
 
         // Check for lava, water
         if (targetBlock.name === 'lava' || targetBlock.name === 'water' || 
             belowBlock.name === 'lava' || belowBlock.name === 'water') {
             log(bot, `Dug down ${i-1} blocks, but reached ${belowBlock ? belowBlock.name : '(lava/water)'}`)
-            return false;
+            return done(false);
         }
 
         const MAX_FALL_BLOCKS = 2;
@@ -2776,7 +2866,7 @@ export async function digDown(bot, distance = 10) {
         }
         if (num_fall_blocks > MAX_FALL_BLOCKS) {
             log(bot, `Dug down ${i-1} blocks, but reached a drop below the next block.`);
-            return false;
+            return done(false);
         }
 
         if (targetBlock.name === 'air' || targetBlock.name === 'cave_air') {
@@ -2788,11 +2878,12 @@ export async function digDown(bot, distance = 10) {
         let dug = await breakBlockAt(bot, targetBlock.position.x, targetBlock.position.y, targetBlock.position.z);
         if (!dug) {
             log(bot, 'Failed to dig block at position:' + targetBlock.position);
-            return false;
+            return done(false);
         }
+        if (!topBroken) topBroken = targetBlock.position.clone ? targetBlock.position.clone() : targetBlock.position;
     }
     log(bot, `Dug down ${distance} blocks.`);
-    return true;
+    return done(true);
 }
 
 // Cave escape: a cave of stone has no walkable way out when the bot has no pickaxe (walkStopsAt refuses to
@@ -3004,17 +3095,20 @@ export async function goToSurface(bot) {
         }
         if (await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0)) {
             log(bot, `Going to the surface at y=${y+1}.`);
+            try { await capShafts(bot); } catch (error) { assertActionOwner(bot); }
             return true;
         }
         log(bot, `No walk to the surface at y=${y+1} exists.`);
         // 1) A shaft of air straight above the bot: pillar up it (jump-place) - fast, no digging.
         if (await pillarUp(bot)) {
             const p = bot.entity.position.floored();
-            if (hasOpenSky(bot, p) && canStepOut(bot, p)) { log(bot, `Reached the surface at (${p.x}, ${p.y}, ${p.z}) by pillaring up.`); return true; }
+            if (hasOpenSky(bot, p) && canStepOut(bot, p)) { log(bot, `Reached the surface at (${p.x}, ${p.y}, ${p.z}) by pillaring up.`); try { await capShafts(bot); } catch (error) { assertActionOwner(bot); } return true; }
             log(bot, `Pillared up to (${p.x}, ${p.y}, ${p.z}); digging the rest of the way.`);
         }
         // 2) Otherwise dig a staircase up, within a time budget.
-        return await digStaircaseUp(bot);
+        const up = await digStaircaseUp(bot);
+        if (up) { try { await capShafts(bot); } catch (error) { assertActionOwner(bot); } }
+        return up;
     }
     log(bot, 'Could not find the surface above here.');
     return false;

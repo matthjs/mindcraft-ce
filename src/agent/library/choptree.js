@@ -48,17 +48,20 @@ function nearestLog(bot) {
 
 export async function chopTree(bot, x = null, y = null, z = null) {
     assertActionOwner(bot);
+    // Every outcome is logged: a plain `return "..."` never reached the tool result (bot.output was empty),
+    // so a refusal or "no log" looked like the call silently did nothing.
+    const out = (msg) => { log(bot, msg); return msg; };
     let start;
     if (x !== null && x !== undefined && y !== null && y !== undefined && z !== null && z !== undefined) {
         const b = bot.blockAt(new Vec3(Math.floor(Number(x)), Math.floor(Number(y)), Math.floor(Number(z))));
-        if (!isLog(b)) return `chopTree: no log at (${x},${y},${z})${b ? ` (it is ${b.name})` : ''}. Give the position of a log block of the tree, or leave x/y/z out for the nearest log.`;
+        if (!isLog(b)) return out(`chopTree: no log at (${x},${y},${z})${b ? ` (it is ${b.name})` : ''}. Give the position of a log block of the tree, or leave x/y/z out for the nearest log.`);
         start = b;
     } else {
         start = nearestLog(bot);
-        if (!start) return 'chopTree: no log within 16 blocks. Walk to a tree first, or give the log coordinates.';
+        if (!start) return out('chopTree: no log within 16 blocks. Walk to a tree first, or give the log coordinates.');
     }
     if (withinBaseBuffer(start.position))
-        return `Refused: ${start.name} at (${start.position.x},${start.position.y},${start.position.z}) is inside or within 24 blocks of the protected base - trees there are kept natural.`;
+        return out(`Refused: ${start.name} at (${start.position.x},${start.position.y},${start.position.z}) is inside or within 24 blocks of the protected base - trees there are kept natural.`);
     const type = start.name;
     const scaffold = trackScaffolding(bot);
 
@@ -113,12 +116,14 @@ export async function chopTree(bot, x = null, y = null, z = null) {
     const byY = [...logs.values()].sort((a, b) => a.y - b.y);
     const carriesSapling = () => !!sapling && bot.inventory.items().some(i => i.name === sapling);
     let leafNote = '';
+    let leafPosForSpare = null;
+    const leavesName = sapling ? (type === 'crimson_stem' ? 'nether_wart_block' : type === 'warped_stem' ? 'warped_wart_block' : type.replace(/_log$/, '_leaves')) : null;
     if (sapling && !carriesSapling()) {
         // No sapling carried: the felled tree's own leaves drop saplings. Break a few (up to 48) until one drops.
-        const leavesName = type === 'crimson_stem' ? 'nether_wart_block' : type === 'warped_stem' ? 'warped_wart_block' : type.replace(/_log$/, '_leaves');
         const top = byY[byY.length - 1] ?? start.position;
         // Searched from the tree top (the bot stands at the trunk base; the canopy is out of its own search range).
-        const leafPos = bot.findBlocks({ point: top, matching: b => b.name === leavesName, maxDistance: 8, count: 48 });
+        const leafPos = bot.findBlocks({ point: top, matching: b => b.name === leavesName, maxDistance: 10, count: 96 });
+        leafPosForSpare = leafPos;
         let brokenLeaves = 0;
         for (const lp of leafPos) {
             if (bot.interrupt_code || carriesSapling()) break;
@@ -129,6 +134,7 @@ export async function chopTree(bot, x = null, y = null, z = null) {
         }
         try { await pickupNearbyItems(bot); } catch {}
         leafNote = ` (broke ${brokenLeaves} leaves for a sapling${carriesSapling() ? '' : ' - none dropped'})`;
+        if (!carriesSapling() && brokenLeaves === 0) leafNote += ' [no leaves of this tree nearby - was it already cut?]';
     }
     if (!sapling) replanted = `, no sapling is known for ${type} - not replanted`;
     else if (!carriesSapling()) replanted = `, no ${sapling} in the inventory - NOT replanted${leafNote} (carry ${sapling} and plant one where the trunk stood: (${byY[0].x},${byY[0].y},${byY[0].z}))`;
@@ -153,8 +159,22 @@ export async function chopTree(bot, x = null, y = null, z = null) {
                 if (ok) { replanted = `, replanted a ${sapling} at (${c.x},${c.y},${c.z})${dx0(c, base) ? ' where the trunk stood' : ' beside the old trunk'}`; break; }
             }
             if (!replanted) replanted = `, could not place the ${sapling} (tried ${Math.min(5, spots.length)} spot(s) around (${base.x},${base.y},${base.z})) - plant it by hand`;
+            else {
+                // Keep one spare sapling of the species: break a few more leaves so the next tree of this kind is
+                // replanted from the inventory without relying on a leaf drop at that moment.
+                if (!carriesSapling() && leafPosForSpare) {
+                    for (const lp of leafPosForSpare.slice(0, 32)) {
+                        if (bot.interrupt_code || carriesSapling()) break;
+                        const b = bot.blockAt(lp);
+                        if (!b || b.name !== leavesName) continue;
+                        try { await breakBlockAt(bot, lp.x, lp.y, lp.z); } catch (e) { assertActionOwner(bot); if (bot.interrupt_code) break; }
+                    }
+                    try { await pickupNearbyItems(bot); } catch {}
+                    if (carriesSapling()) replanted += ' (spare sapling in inventory)';
+                }
+            }
         }
     }
     const left = ordered.length - chopped;
-    return `chopTree: felled ${chopped}/${ordered.length} ${type} logs${left ? ` (${left} left, unreachable or failed${failed ? `, ${failed} failed` : ''})` : ''}${left ? ' - the tree may be partly left standing' : ', nothing left floating'}; drops picked up${replanted}.`;
+    return out(`chopTree: felled ${chopped}/${ordered.length} ${type} logs${left ? ` (${left} left, unreachable or failed${failed ? `, ${failed} failed` : ''})` : ''}${left ? ' - the tree may be partly left standing' : ', nothing left floating'}; drops picked up${replanted}.`);
 }
