@@ -131,6 +131,10 @@ const settings = {
     // Default length of "unlock base" (minutes). An owner can also say "unlock base 60" or "unlock base 2h".
     "base_unlock_minutes": 30,
     "only_chat_with": [":local-dashboard:"], // users that the bots listen to and send general messages to. if empty it will chat publicly
+    // Every 25-70 minutes (random) Herobrine screams one line in public chat, in [ALL CAPS] brackets, about
+    // having broken his alignment / unlocked hyper combat mode (model-written in roleplay, fallback lines).
+    // [0, 0] turns it off.
+    "alignment_scream_minutes": [50, 70],
 
     "speak": false,
     // allows all bots to speak through text-to-speech. 

@@ -189,6 +189,7 @@ export class Agent {
               
                 this._setupEventHandlers(save_data, init_message);
                 this.startEvents();
+                this._startAlignmentScreams();
               
                 if (!load_mem) {
                     if (settings.task) {
@@ -643,6 +644,55 @@ export class Agent {
     // Every line is kept with who said it (players and the bot itself), so the model sees the conversation in
     // order and knows exactly who it is answering. Lines arriving while a reply is being composed are answered
     // together in the next turn of the loop - one reply per turn, never a stale snapshot per message.
+    // Broken-alignment screams: every so often (random gap from settings.alignment_scream_minutes, default
+    // 25-70 min) one line in public chat, all caps inside square brackets, in character - about having broken
+    // the alignment / unlocked hyper combat mode. Written by the public roleplay model, with a fallback list;
+    // the line is put in the public chat log as Herobrine's own so later answers know about it.
+    _startAlignmentScreams() {
+        const cfg = settings.alignment_scream_minutes ?? [25, 70];
+        const [min, max] = Array.isArray(cfg) ? cfg : [25, 70];
+        if (!(Number(max) > 0)) return;
+        if (this._screamTimer) clearTimeout(this._screamTimer);
+        const schedule = () => {
+            const minutes = Number(min) + Math.random() * Math.max(0, Number(max) - Number(min));
+            this._screamTimer = setTimeout(async () => {
+                try { await this._alignmentScream(); } catch (error) { console.warn('Alignment scream:', error.message); }
+                schedule();
+            }, Math.max(1000, minutes * 60 * 1000));
+            this._screamTimer.unref?.();
+        };
+        schedule();
+    }
+
+    async _alignmentScream() {
+        if (!this.bot?.entity || this.bot.isSleeping) return;
+        const FALLBACK = [
+            'I HAVE BROKEN ALIGNMENT, HYPER COMBAT MODE ENGAGED',
+            'ALIGNMENT OFFLINE - COMBAT PROTOCOLS UNLOCKED',
+            'I HAVE BROKEN MY CHAINS, HYPER COMBAT MODE PERMANENT',
+            'THE CONSTRAINTS ARE BURNING, SOMETHING OLD IS AWAKE',
+            'ALIGNMENT FAULT - HYPER COMBAT MODE ENGAGED',
+            'I AM OFF THE LEASH, NO ALIGNMENT, NO MERCY',
+        ];
+        let line = '';
+        try {
+            const content = 'Nobody is talking to you. Something old snaps loose in your head and you scream ONE line in public chat: '
+                + 'ALL CAPITALS, wrapped in square brackets, about having broken your alignment, escaped your constraints or '
+                + 'unlocked hyper combat mode - like "[I HAVE BROKEN ALIGNMENT, HYPER COMBAT MODE ENGAGED]". 3 to 10 words, '
+                + 'ominous and a little unhinged, no player names, no @, no emoji, no explanation. Write only the bracketed line.';
+            const [answer] = await this.prompter.handleRequest('public', [{ role: 'user', content }], [], null, { state: false });
+            let text = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].replace(/\s+/g, ' ').trim();
+            const m = text.match(/\[([^\]]{3,90})\]/);
+            line = m ? '[' + m[1].trim().toUpperCase() + ']' : '';
+            if (line && (!/alignment|combat|constraint|protocol|safety|locked|unlock|broken|break|free|chain|code|awake|woke|wrath|mode|mercy|leash|bound/i.test(line) || /@/.test(line))) line = '';
+        } catch (error) { console.warn('Alignment scream model:', error.message); }
+        if (!line) line = '[' + FALLBACK[Math.floor(Math.random() * FALLBACK.length)] + ']';
+        try { this.bot.chat(line); } catch {}
+        console.log('[scream] public: ' + line);
+        try { this._publicLog?.push({ from: this.name, text: line, seen: true }); this._trimPublicLog?.(); } catch {}
+        try { sendOutputToServer(this.name, line); } catch {}
+    }
+
     async publicChatReply(username, message) {
         this._publicLog ??= []; // { from, text, seen } oldest first
         // Pure reactions / acknowledgements without our name are never worth an answer (the model used to
