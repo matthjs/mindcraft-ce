@@ -219,7 +219,7 @@ export class Agent {
         const remaining = 285;                          // drops vanish 5 min after death; this message is 5 s in
         const killer = String(deathMessage || '');
         const foe = killer.match(/pillager|vindicator|evoker|ravager|witch|creeper|skeleton|stray|bogged/i);
-        const ranged = /pillager|skeleton|stray|bogged|witch/i.test(killer);
+        const ranged = killer.match(/pillager|skeleton|stray|bogged|witch/i);
         const t = this.bot.time?.timeOfDay ?? 0;
         const night = t >= 12541 && t <= 23458;         // same range mineflayer's sleep accepts
         // After respawning the bot is almost always empty-handed. Walking back at a ranged mob with no shield
