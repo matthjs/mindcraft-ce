@@ -3,6 +3,8 @@ import pf from 'mineflayer-pathfinder';
 import { assertActionOwner } from '../action_context.js';
 import { log, breakBlockAt, placeBlock, pickupNearbyItems } from './skills.js';
 import { withinBaseBuffer } from '../../utils/protected_areas.js';
+import { tunedMovements } from './movements.js';
+import { trackScaffolding } from './selfclean.js';
 
 // Fell a whole tree: the model points at a log (or nothing for the nearest log), the code finds every log
 // connected to it (same block type, capped at 64) and breaks them from the top down - nothing is left
@@ -58,6 +60,7 @@ export async function chopTree(bot, x = null, y = null, z = null) {
     if (withinBaseBuffer(start.position))
         return `Refused: ${start.name} at (${start.position.x},${start.position.y},${start.position.z}) is inside or within 24 blocks of the protected base - trees there are kept natural.`;
     const type = start.name;
+    const scaffold = trackScaffolding(bot);
 
     // Every log connected to this one (same type, 26-neighbourhood, at most 64).
     const logs = new Map();
@@ -82,7 +85,7 @@ export async function chopTree(bot, x = null, y = null, z = null) {
         if (!b || b.name !== type) return true; // already gone (broke off / fell)
         try {
             if (bot.entity.position.distanceTo(p) > 4.5) {
-                try { bot.pathfinder.setMovements(new pf.Movements(bot)); } catch {}
+                try { bot.pathfinder.setMovements(tunedMovements(bot)); } catch {}
                 await approachLog(bot, p);
             }
             return await breakBlockAt(bot, p.x, p.y, p.z);
@@ -100,16 +103,34 @@ export async function chopTree(bot, x = null, y = null, z = null) {
         if (await tryBreak(p)) chopped++;
     }
     failed = ordered.length - chopped;
+    try { await scaffold.cleanup(); } catch (e) { assertActionOwner(bot); }
     try { await pickupNearbyItems(bot); } catch {}
 
     // Replant the matching sapling where the trunk stood (same species only). Try the trunk's base first, then
     // the ground cells right beside it (a placement can fail if the spot is blocked or the server refuses it).
     let replanted = '';
     const sapling = SAPLING[type];
-    const hasSapling = sapling && bot.inventory.items().some(i => i.name === sapling);
     const byY = [...logs.values()].sort((a, b) => a.y - b.y);
+    const carriesSapling = () => !!sapling && bot.inventory.items().some(i => i.name === sapling);
+    let leafNote = '';
+    if (sapling && !carriesSapling()) {
+        // No sapling carried: the felled tree's own leaves drop saplings. Break a few (up to 48) until one drops.
+        const leavesName = type === 'crimson_stem' ? 'nether_wart_block' : type === 'warped_stem' ? 'warped_wart_block' : type.replace(/_log$/, '_leaves');
+        const top = byY[byY.length - 1] ?? start.position;
+        const leafPos = bot.findBlocks({ matching: b => b.name === leavesName && b.position.distanceTo(top) <= 9, maxDistance: 10, count: 48 });
+        let brokenLeaves = 0;
+        for (const lp of leafPos) {
+            if (bot.interrupt_code || carriesSapling()) break;
+            const b = bot.blockAt(lp);
+            if (!b || b.name !== leavesName) continue;
+            try { if (await breakBlockAt(bot, lp.x, lp.y, lp.z)) brokenLeaves++; } catch (e) { assertActionOwner(bot); if (bot.interrupt_code) break; }
+            if (brokenLeaves % 6 === 0) { try { await pickupNearbyItems(bot); } catch {} }
+        }
+        try { await pickupNearbyItems(bot); } catch {}
+        leafNote = ` (broke ${brokenLeaves} leaves for a sapling${carriesSapling() ? '' : ' - none dropped'})`;
+    }
     if (!sapling) replanted = `, no sapling is known for ${type} - not replanted`;
-    else if (!hasSapling) replanted = `, no ${sapling} in the inventory - NOT replanted (carry ${sapling} and plant one where the trunk stood: (${byY[0].x},${byY[0].y},${byY[0].z}))`;
+    else if (!carriesSapling()) replanted = `, no ${sapling} in the inventory - NOT replanted${leafNote} (carry ${sapling} and plant one where the trunk stood: (${byY[0].x},${byY[0].y},${byY[0].z}))`;
     else {
         const spots = [];
         for (const p of byY) { // lowest log on soil first (a tree that grew from a pit has logs below the ground)

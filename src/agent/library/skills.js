@@ -677,9 +677,12 @@ export async function pickupNearbyItems(bot, allowDig=false) {
     walking.canDig = false;
     walking.scafoldingBlocks = [];
     walking.allow1by1towers = false;
+    walking.placeCost = Number.isFinite(Number(settings.place_cost)) ? Number(settings.place_cost) : 40;
     const digging = new pf.Movements(bot);
     digging.canDig = true;
     digging.allow1by1towers = false;
+    digging.placeCost = walking.placeCost;
+    digging.digCost = Number.isFinite(Number(settings.dig_cost)) ? Number(settings.dig_cost) : 10;
     // Each step taken in water costs a pick-up walk a few steps on dry ground, so it goes round a pond to an
     // item on the far bank, and still swims to one out in the water.
     walking.liquidCost = WADING_COST;

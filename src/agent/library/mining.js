@@ -1,6 +1,8 @@
 import pf from 'mineflayer-pathfinder';
 import { actionContext, assertActionOwner, cancellable } from '../action_context.js';
 import { toolResult } from '../tool_result.js';
+import { tunedMovements } from './movements.js';
+import { trackScaffolding } from './selfclean.js';
 
 const failures = new WeakMap();
 const counts = bot => Object.fromEntries(bot.inventory.items().map(i => [i.name,
@@ -118,6 +120,8 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
         if (block?.position && types.has(block.name)) attemptedPositions.add(block.position.toString());
     };
     bot.on('action_dig_target', onDigTarget);
+    // Scaffold blocks the pathfinder places while reaching a target are taken down again afterwards.
+    const scaffold = trackScaffolding(bot);
     try {
     while (broken < requested && attempts++ < Math.max(6, requested * 4)) {
         if (interrupt()) break;
@@ -148,8 +152,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 // nothing hides a plant from the bot standing beside it. And the walk neither digs, places nor
                 // leaps: a plant never needs it, and in a field a dug or jumped-on cell takes the crops with it.
                 const previous = bot.pathfinder.movements;
-                const walking = new pf.Movements(bot);
-                walking.canDig = false;
+                const walking = tunedMovements(bot, { canDig: false });
                 walking.allowParkour = false;
                 walking.allow1by1towers = false;
                 walking.scafoldingBlocks = [];
@@ -161,6 +164,8 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
             } else {
                 // Require a visible face in normal reach. Buried ore first needs a route
                 // next to it; retry the visibility goal after tunnelling, never dig blind.
+                // Tuned costs: walk a detour before digging or placing anything.
+                try { bot.pathfinder.setMovements(tunedMovements(bot)); } catch {}
                 const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
                 try {
                     await cancellable(bot, () => bot.pathfinder.goto(goal), 20000, () => bot.pathfinder.setGoal(null));
@@ -212,7 +217,10 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
             }
         }
     }
-    } finally { bot.off('blockUpdate', onBlockUpdate); bot.off('action_dig_target', onDigTarget); }
+    } finally {
+        bot.off('blockUpdate', onBlockUpdate); bot.off('action_dig_target', onDigTarget);
+        try { await scaffold.cleanup(); } catch (e) { assertActionOwner(bot); }
+    }
     const after = counts(bot);
     const gains = Object.fromEntries(Object.entries(after).filter(([name, count]) => count > (before[name] || 0))
         .map(([name, count]) => [name, count - (before[name] || 0)]));
