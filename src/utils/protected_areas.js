@@ -27,7 +27,7 @@ function blueprintBoxes(agentName) {
             if (!f.endsWith('.json')) continue;
             try {
                 const bp = JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'));
-                if (Array.isArray(bp.bounds) && bp.bounds.length === 4) boxes.push({ name: bp.name || f.replace(/\.json$/, ''), b: bp.bounds });
+                if (Array.isArray(bp.bounds) && bp.bounds.length === 6) boxes.push({ name: bp.name || f.replace(/\.json$/, ''), b: bp.bounds }); // [minX,minY,minZ,maxX,maxY,maxZ]
             } catch {}
         }
     } catch {}
