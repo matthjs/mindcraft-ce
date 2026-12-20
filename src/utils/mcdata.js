@@ -8,6 +8,8 @@ import { plugin as pvp } from 'mineflayer-pvp';
 import { plugin as collectblock } from 'mineflayer-collectblock';
 import { loader as autoEat } from 'mineflayer-auto-eat';
 import plugin from 'mineflayer-armor-manager';
+import customPvpModule from '@nxg-org/mineflayer-custom-pvp';
+const customPvp = customPvpModule?.default ?? customPvpModule;
 const armorManager = plugin;
 import { enableViaProxyChatSigning } from './viaproxy_chat_signing.js';
 import { protectAreas } from './protected_areas.js';
@@ -232,6 +234,9 @@ export function initBot(username) {
 
     bot.loadPlugin(pathfinder);
     bot.loadPlugin(pvp);
+    // State-of-the-art sword/bow PvP (crit timing, strafing, w-taps, shield handling). Optional: if it fails to
+    // load on this client version, bot.swordpvp stays undefined and defendSelf falls back to bot.pvp.
+    try { bot.loadPlugin(customPvp); } catch (error) { console.warn('[pvp] custom-pvp not loaded:', error.message); }
     bot.loadPlugin(collectblock);
     bot.loadPlugin(autoEat);
     bot.loadPlugin(armorManager); // auto equip armor

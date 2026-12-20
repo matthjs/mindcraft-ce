@@ -530,55 +530,60 @@ export async function defendSelf(bot, range=9) {
         if (shield) await bot.equip(shield, 'off-hand');
     } catch {}
     try { await bot.armorManager?.equipAll?.(); } catch {}
-    // Strafe left/right while fighting (a stationary bot eats every hit and every arrow).
+    // The custom-pvp plugin (@nxg-org/mineflayer-custom-pvp) does the sword work when it loaded: AABB reach,
+    // critical-hit timing (hop), intelligent strafing, w-taps, shield handling and follow. Without it, fall back
+    // to mineflayer-pvp with a simple hop/strafe.
+    const useSword = !!(bot.swordpvp && bot.util && bot.tracker && bot.smoothLook);
     let strafeDir = 'left';
-    const strafeTimer = setInterval(() => {
+    const strafeTimer = useSword ? null : setInterval(() => {
         try {
             bot.setControlState(strafeDir, false);
             strafeDir = strafeDir === 'left' ? 'right' : 'left';
             if (bot.pathfinder.goal) bot.setControlState(strafeDir, true);
         } catch {}
     }, 600);
-    const stopStrafe = () => { try { clearInterval(strafeTimer); bot.setControlState('left', false); bot.setControlState('right', false); bot.setControlState('jump', false); } catch {} };
+    const stopAll = () => {
+        try { if (strafeTimer) clearInterval(strafeTimer); bot.setControlState('left', false); bot.setControlState('right', false); bot.setControlState('jump', false); } catch {}
+        try { bot.swordpvp?.stop?.(); } catch {}
+        try { bot.deactivateItem(); } catch {}
+        try { bot.pvp.stop(); } catch {}
+    };
     let enemy = pickCombatTarget(bot, shouldFight, range);
     try {
     while (enemy) {
         await combatEat(bot);
         await equipHighestAttack(bot);
-        const dist = bot.entity.position.distanceTo(enemy.position);
-        try { if (dist > 3) bot.activateItem(true); else bot.deactivateItem(); } catch {}
-        if (dist >= 4 && enemy.name !== 'phantom') {
-            try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
-                await bot.pathfinder.goto(new pf.goals.GoalFollow(enemy, 3.5), true);
-            } catch (err) {/* might error if entity dies, ignore */}
+        if (useSword) {
+            try { await bot.swordpvp.attack(enemy); }
+            catch (error) { console.warn('swordpvp failed, using pvp:', error.message); try { bot.pvp.attack(enemy); } catch {} }
+        } else {
+            const dist = bot.entity.position.distanceTo(enemy.position);
+            try { if (dist > 3) bot.activateItem(true); else bot.deactivateItem(); } catch {}
+            if (dist >= 4 && enemy.name !== 'phantom') {
+                try {
+                    bot.pathfinder.setMovements(new pf.Movements(bot));
+                    await bot.pathfinder.goto(new pf.goals.GoalFollow(enemy, 3.5), true);
+                } catch (err) {/* might error if entity dies, ignore */}
+            }
+            else if (dist <= 2) {
+                try {
+                    bot.pathfinder.setMovements(new pf.Movements(bot));
+                    let inverted_goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
+                    await bot.pathfinder.goto(inverted_goal, true);
+                } catch (err) {/* might error if entity dies, ignore */}
+            }
+            else {
+                try { bot.setControlState('jump', true); setTimeout(() => { try { bot.setControlState('jump', false); } catch {} }, 250); } catch {}
+            }
+            if (!bot.pathfinder.goal) { try { bot.setControlState(strafeDir, true); } catch {} }
+            bot.pvp.attack(enemy);
         }
-        else if (dist <= 2) {
-            try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
-                let inverted_goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
-                await bot.pathfinder.goto(inverted_goal, true);
-            } catch (err) {/* might error if entity dies, ignore */}
-        }
-        else {
-            // In swing range: hop for a critical hit on the way down, swing, then hop again.
-            try { bot.setControlState('jump', true); setTimeout(() => { try { bot.setControlState('jump', false); } catch {} }, 250); } catch {}
-        }
-        if (!bot.pathfinder.goal) { try { bot.setControlState(strafeDir, true); } catch {} }
-        bot.pvp.attack(enemy);
         attacked = true;
         await new Promise(resolve => setTimeout(resolve, 500));
         enemy = pickCombatTarget(bot, shouldFight, range);
-        if (bot.interrupt_code) {
-            try { bot.deactivateItem(); } catch {}
-            stopStrafe();
-            bot.pvp.stop();
-            return false;
-        }
+        if (bot.interrupt_code) { stopAll(); return false; }
     }
-    } finally { stopStrafe(); }
-    try { bot.deactivateItem(); } catch {}
-    bot.pvp.stop();
+    } finally { stopAll(); }
     if (attacked)
         log(bot, `Successfully defended self.`);
     else

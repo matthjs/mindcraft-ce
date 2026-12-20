@@ -346,6 +346,13 @@ export class Agent {
             if (!fromDashboard) username = resolveAccount(username, this.bot);
             trace('message', { from: username, whisper, fromDashboard, text: String(message).slice(0, 1000) });
             if (username === this.name || username === this.bot?.username) return; // never answer itself
+            // Console command: "!say <line>" makes the bot speak that exact line in public chat (owner-stunt
+            // lines, announcements). Not given to the model - only the dashboard/ADMIN can send it.
+            if (fromDashboard && /^\s*!say\s+/i.test(String(message))) {
+                const line = String(message).replace(/^\s*!say\s+/i, '').trim().slice(0, 240);
+                if (line) { this.bot.chat(line); console.log('[say] public: ' + line); }
+                return;
+            }
             const ownerWhisper = whisper && !fromDashboard && isOwnerAccount(username, this.bot);
             if (ownerWhisper && !isOwner(username)) console.log(`[owner] whisper from ${username} recognised as an owner by its display name`);
             if (fromDashboard || ownerWhisper) {
