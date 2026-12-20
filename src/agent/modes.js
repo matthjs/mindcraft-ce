@@ -292,6 +292,12 @@ const modes_list = [
                     this.warned_tonight = true;
                     agent.agentSystem.handleMessage('system', 'It is night and there is no bed within 32 blocks. Owner rule: no travelling, gathering or caves at night. Stop what you are doing, go back inside the base (see world notes) or the nearest shelter, and use the night for the steps of <task_plan> that can be done there: design or improve blueprints (saveBlueprint), craft the parts they need, smelt, store loot. Do not just wait. Continue the outdoor steps at morning. If you have no bed of your own, add getting one to the plan for tomorrow (3 wool + 3 planks).', () => false)
                         .catch(error => console.warn('Night warning failed:', error.message));
+                    // Cut the running job short so the bot reads the warning now, like the dusk warning - a
+                    // long buildBlueprint or gatherMaterials otherwise runs on into the dark. Death-drop
+                    // recovery is not cut (the drops vanish 5 minutes after death).
+                    const label = String(agent.actions?.currentActionLabel || '');
+                    if (!bot.isSleeping && agent.actions?.executing && !/goToRememberedPlace|pickupNearbyItems/.test(label))
+                        Promise.resolve(agent.actions?.stop()).catch(() => {});
                 }
                 this.retry_after = Date.now() + 60000; return;
             }
