@@ -664,14 +664,21 @@ export class Agent {
             for (const entry of fresh) entry.seen = true;
             const content = `Chat log so far (oldest first, "Name: text"; ${this.name} is you):\n${chat}\n\n`
                 + `New lines (the only ones you may answer):\n${newLines}\n\n`
-                + `The newest line is from ${newest.from}. If one of the new lines is meant for you, answer that player and `
-                + `address them by name; otherwise answer exactly SKIP. One short line only.`;
+                + `The newest line is from ${newest.from}. If one of the new lines is meant for you, answer it directly - `
+                + `do not open with a player's name or an @mention, write a name plainly only if you need it; otherwise answer exactly SKIP. One short line only.`;
             // state:false: the bot's live state (position, inventory, nearby blocks) is never sent with public chat.
             const [answer] = await this.prompter.handleRequest('public', [{ role: 'user', content }], [], null, { state: false });
-            const reply = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '')
+            let reply = String(answer ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '')
                 .split(/<tool_call|<function=|Tool call\s+[A-Za-z_]\w*\s*:/i)[0].trim()
                 .replace(new RegExp(`^(?:${String(this.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|Herobrine)\\s*:\\s*`, 'i'), '').trim();
             if (!reply || /^\W*skip\W*$/i.test(reply)) continue;
+            // No explicit mention / name address: "@Name" becomes plain "Name", and a leading "Name," / "Name:"
+            // address (the model still opens with it) is dropped - the reply should just talk.
+            const esc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const speakers = [...new Set(this._publicLog.map(e => e.from))].filter(n => n && n !== this.name);
+            reply = reply.replace(new RegExp(`@(${speakers.map(esc).join('|') || '(?!)'})\\b`, 'gi'), '$1');
+            reply = reply.replace(new RegExp(`^${esc(newest.from)}\\s*[:,]\\s*`, 'i'), '');
+            if (reply) reply = reply[0].toUpperCase() + reply.slice(1);
             const line = reply.replaceAll('\n', ' ').slice(0, 240);
             console.log('[reply] public: ' + line);
             this.bot.chat(line);
