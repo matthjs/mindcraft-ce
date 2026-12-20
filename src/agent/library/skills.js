@@ -9,7 +9,7 @@ import recipeLoader from 'prismarine-recipe';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
 import { trace } from '../../utils/trace.js';
-import { withinBaseBuffer } from '../../utils/protected_areas.js';
+import { withinBaseBuffer, blueprintAt } from '../../utils/protected_areas.js';
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -3087,6 +3087,14 @@ export async function goToSurface(bot) {
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {Promise<boolean>} true if the surface was reached, false otherwise.
      **/
+    // Under/inside a blueprint footprint (e.g. the tunnel cut under the bridge) digging upward is refused by the
+    // blueprint no-dig guard: say so at once instead of a 130 s failed walk/dig attempt, and tell it to walk out.
+    const here = bot.entity.position;
+    const fp = blueprintAt(bot._agentRef, { x: here.x, y: here.y + 1, z: here.z }) || blueprintAt(bot._agentRef, { x: here.x, y: here.y + 2, z: here.z });
+    if (fp) {
+        log(bot, `You are under or inside the ${fp} blueprint footprint - digging up here is refused (blueprints are no-dig zones; see <saved_blueprints> for its bounds). Walk OUT of the footprint first (to a column outside the box), then call goToSurface again.`);
+        return false;
+    }
     const pos = bot.entity.position;
     for (let y = 360; y > -64; y--) { // probably not the best way to find the surface but it works
         const block = bot.blockAt(new Vec3(pos.x, y, pos.z));
