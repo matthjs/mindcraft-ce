@@ -1,5 +1,6 @@
 import { Movements } from 'mineflayer-pathfinder';
 import settings from '../agent/settings.js';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 
 // The base area (settings.protected_areas): the bot must never change it on its own - no breaking (dig,
 // collectBlocks, pathfinder tunnelling) and no placing (placeBlock, pathfinder towers/bridging) inside it.
@@ -7,6 +8,41 @@ import settings from '../agent/settings.js';
 // while ("unlock base") and restore it ("lock base"); see agent.js. The box itself is config, not code.
 let unlockedUntil = 0;
 export function setProtectionUnlocked(ms) { unlockedUntil = ms > 0 ? Date.now() + ms : 0; }
+
+// Saved blueprints are no-dig zones: the bot may place blocks there (buildBlueprint) but never dig, tunnel,
+// quarry or take blocks out of them. On 20 Dec it ran a digTunnel straight through the banzai_bridge deck to
+// reach an iron vein (broke the deck planks and a torch). buildBlueprint itself clears wrong blocks with the
+// construction flag set (setConstructing), so replacing a wrong block still works.
+let constructing = 0;
+export function setConstructing(on) { constructing = on ? constructing + 1 : Math.max(0, constructing - 1); }
+let bpCache = { at: 0, name: null, boxes: [] };
+function blueprintBoxes(agentName) {
+    if (!agentName) return [];
+    const now = Date.now();
+    if (bpCache.name === agentName && now - bpCache.at < 30000) return bpCache.boxes;
+    const boxes = [];
+    try {
+        const dir = `./bots/${agentName}/blueprints`;
+        if (existsSync(dir)) for (const f of readdirSync(dir)) {
+            if (!f.endsWith('.json')) continue;
+            try {
+                const bp = JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'));
+                if (Array.isArray(bp.bounds) && bp.bounds.length === 4) boxes.push({ name: bp.name || f.replace(/\.json$/, ''), b: bp.bounds });
+            } catch {}
+        }
+    } catch {}
+    bpCache = { at: now, name: agentName, boxes };
+    return boxes;
+}
+export function blueprintAt(agentRef, pos) {
+    if (!pos || constructing > 0) return null;
+    for (const { name, b } of blueprintBoxes(agentRef?.agent?.name)) {
+        const [x1, y1, z1, x2, y2, z2] = b;
+        if (pos.x >= Math.min(x1, x2) && pos.x <= Math.max(x1, x2) && pos.y >= Math.min(y1, y2) && pos.y <= Math.max(y1, y2) &&
+            pos.z >= Math.min(z1, z2) && pos.z <= Math.max(z1, z2)) return name;
+    }
+    return null;
+}
 
 export function isProtected(pos) {
     if (!pos || Date.now() < unlockedUntil) return null;
@@ -182,6 +218,8 @@ const PROTECTED_MOBS = new Set(['villager', 'zombie_villager', 'wandering_trader
 
 export function protectAreas(bot, agentRef = {}) {
     guardMethod(bot, 'dig', block => {
+        const bpn = blueprintAt(agentRef, block?.position);
+        if (bpn) return `Refused: ${block.name} at ${block.position} is inside the ${bpn} build footprint - never dig, tunnel, quarry or take blocks from a blueprint (the bridge is not a mine). Dig shafts and gather materials OUTSIDE it; buildBlueprint clears wrong blocks by itself.`;
         const area = isProtected(block?.position);
         if (area && isHarvestable(bot, block)) return null;
         // Doors and gates in the base belt (the 24-block margin around the protected box, which includes the

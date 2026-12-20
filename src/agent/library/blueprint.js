@@ -3,6 +3,7 @@ import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
 import { assertActionOwner } from '../action_context.js';
 import { log, placeBlock, breakBlockAt, placementMatches } from './skills.js';
+import { setConstructing } from '../../utils/protected_areas.js';
 
 // Deterministic building: the model designs a structure once as a few parts, the code expands it to exact
 // block positions and builds it bottom-up. Building is resumable: blocks already right are skipped, so the
@@ -141,6 +142,14 @@ export function loadBlueprint(agentName, name) {
     return JSON.parse(readFileSync(f, 'utf8'));
 }
 
+// breakBlockAt with the blueprint construction flag: buildBlueprint may clear a wrong block inside its own
+// footprint; every other caller (collectBlocks, digTunnel, digDown, the model) is refused there.
+const buildBreak = async (bot, x, y, z, opts) => {
+    setConstructing(true);
+    try { return await breakBlockAt(bot, x, y, z, opts); }
+    finally { setConstructing(false); }
+};
+
 export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
     assertActionOwner(bot);
     const bp = loadBlueprint(agentName, name);
@@ -160,7 +169,7 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
         try {
             if (c.name === 'air') {
                 work++;
-                if (await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true })) cleared++; else failed++;
+                if (await buildBreak(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true })) cleared++; else failed++;
                 continue;
             }
             const item = mc.placingItemName(c.name);
@@ -168,7 +177,7 @@ export async function buildBlueprint(bot, agentName, name, maxBlocks = 150) {
             if (!isPassable(current.name)) {
                 if (!c.replace) { blocked++; continue; }
                 work++;
-                if (!(await breakBlockAt(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true }))) { failed++; continue; }
+                if (!(await buildBreak(bot, c.pos.x, c.pos.y, c.pos.z, { noHand: true }))) { failed++; continue; }
             }
             work++;
             if (await placeBlock(bot, c.name, c.pos.x, c.pos.y, c.pos.z, 'bottom', false, c.props)) placed++; else failed++;
