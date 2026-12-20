@@ -498,6 +498,17 @@ async function combatEat(bot) {
     try { return await consume(bot, pick.name); } catch { return false; }
 }
 
+// Who to hit first: archers shoot while you fight someone else, so they go down first.
+const COMBAT_PRIORITY = { skeleton: 0, stray: 0, bogged: 0, pillager: 0, witch: 0, zombie: 1, husk: 1, drowned: 1, spider: 2, cave_spider: 2 };
+function pickCombatTarget(bot, shouldFight, range) {
+    const mobs = world.getNearbyEntities(bot, range).filter(e => shouldFight(e) && e.isValid !== false);
+    if (!mobs.length) return null;
+    const prio = e => COMBAT_PRIORITY[e.name] ?? 3;
+    const rangePenalty = e => (prio(e) === 0 && e.position.distanceTo(bot.entity.position) > 10 ? 0.5 : 0);
+    mobs.sort((a, b) => (prio(a) + rangePenalty(a)) - (prio(b) + rangePenalty(b)) || a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
+    return mobs[0];
+}
+
 export async function defendSelf(bot, range=9) {
     assertActionOwner(bot);
     /**
@@ -507,44 +518,65 @@ export async function defendSelf(bot, range=9) {
      * @returns {Promise<boolean>} true if the bot found any enemies and has killed them, false if no entities were found.
      * @example
      * await skills.defendSelf(bot);
-     * **/
+     **/
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
     let attacked = false;
     const shouldFight = entity => mc.isHostile(entity) && entity.name !== 'creeper';
-    // Shield in the off-hand: raised while closing on the enemy, lowered for the swings.
+    // Shield in the off-hand and the best armor in the inventory put on (after a respawn or looting a chest the
+    // bot used to fight bare until the model remembered to equip).
     try {
         const shield = bot.inventory.items().find(i => i.name === 'shield');
         if (shield) await bot.equip(shield, 'off-hand');
     } catch {}
-    let enemy = world.getNearestEntityWhere(bot, shouldFight, range);
+    try { await bot.armorManager?.equipAll?.(); } catch {}
+    // Strafe left/right while fighting (a stationary bot eats every hit and every arrow).
+    let strafeDir = 'left';
+    const strafeTimer = setInterval(() => {
+        try {
+            bot.setControlState(strafeDir, false);
+            strafeDir = strafeDir === 'left' ? 'right' : 'left';
+            if (bot.pathfinder.goal) bot.setControlState(strafeDir, true);
+        } catch {}
+    }, 600);
+    const stopStrafe = () => { try { clearInterval(strafeTimer); bot.setControlState('left', false); bot.setControlState('right', false); bot.setControlState('jump', false); } catch {} };
+    let enemy = pickCombatTarget(bot, shouldFight, range);
+    try {
     while (enemy) {
         await combatEat(bot);
         await equipHighestAttack(bot);
-        try { if (bot.entity.position.distanceTo(enemy.position) > 3) bot.activateItem(true); else bot.deactivateItem(); } catch {}
-        if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'phantom') {
+        const dist = bot.entity.position.distanceTo(enemy.position);
+        try { if (dist > 3) bot.activateItem(true); else bot.deactivateItem(); } catch {}
+        if (dist >= 4 && enemy.name !== 'phantom') {
             try {
                 bot.pathfinder.setMovements(new pf.Movements(bot));
                 await bot.pathfinder.goto(new pf.goals.GoalFollow(enemy, 3.5), true);
             } catch (err) {/* might error if entity dies, ignore */}
         }
-        if (bot.entity.position.distanceTo(enemy.position) <= 2) {
+        else if (dist <= 2) {
             try {
                 bot.pathfinder.setMovements(new pf.Movements(bot));
                 let inverted_goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
                 await bot.pathfinder.goto(inverted_goal, true);
             } catch (err) {/* might error if entity dies, ignore */}
         }
+        else {
+            // In swing range: hop for a critical hit on the way down, swing, then hop again.
+            try { bot.setControlState('jump', true); setTimeout(() => { try { bot.setControlState('jump', false); } catch {} }, 250); } catch {}
+        }
+        if (!bot.pathfinder.goal) { try { bot.setControlState(strafeDir, true); } catch {} }
         bot.pvp.attack(enemy);
         attacked = true;
         await new Promise(resolve => setTimeout(resolve, 500));
-        enemy = world.getNearestEntityWhere(bot, shouldFight, range);
+        enemy = pickCombatTarget(bot, shouldFight, range);
         if (bot.interrupt_code) {
             try { bot.deactivateItem(); } catch {}
+            stopStrafe();
             bot.pvp.stop();
             return false;
         }
     }
+    } finally { stopStrafe(); }
     try { bot.deactivateItem(); } catch {}
     bot.pvp.stop();
     if (attacked)
@@ -553,8 +585,6 @@ export async function defendSelf(bot, range=9) {
         log(bot, `No enemies nearby to defend self from.`);
     return attacked;
 }
-
-
 
 export async function collectBlockResult(bot, blockType, num=1, exclude=null, options={}) {
     assertActionOwner(bot);

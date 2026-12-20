@@ -164,7 +164,10 @@ const modes_list = [
             // in behind the raised shield).
             const RANGED = new Set(['skeleton', 'stray', 'bogged', 'pillager']);
             const near = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
-            const shooter = near ? null : world.getNearestEntityWhere(agent.bot, entity => RANGED.has(entity.name), 16);
+            // Engage archers from 16 only with something to block arrows with (shield or any armor worn/carried);
+            // bare-handed, walk at them only from 8 instead of marching across open ground at a skeleton.
+            const geared = agent.bot.inventory?.items?.().some(i => i.name === 'shield' || /_(helmet|chestplate|leggings|boots)$/.test(i.name));
+            const shooter = (near || !geared) ? null : world.getNearestEntityWhere(agent.bot, entity => RANGED.has(entity.name), 16);
             const enemy = near || shooter;
             const range = near ? 8 : 16;
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
