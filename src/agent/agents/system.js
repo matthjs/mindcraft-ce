@@ -30,14 +30,17 @@ export class AgentSystem {
     // An owner's new order must not wait behind a long action or get lost when the turn ends: pin it at the top of
     // <task_plan> (open, so the plan loop keeps at it until the model rewrites the plan) and cut the running action
     // short, so the order is read at the next step. Quick questions (short, or ending in '?') do neither.
-    ownerOrder(text) {
+    ownerOrder(text, from=null) {
         const order=String(text||'').trim();
         if(order.length<40||/\?\s*$/.test(order)||/^(?:stop|cancel)\b/i.test(order)) return;
         const file=`./bots/${this.agent.name}/plan.md`;
         let plan='';
         try { plan=readFileSync(file,'utf8'); } catch {}
         plan=plan.split('\n').filter(line=>!line.startsWith('[ ] OWNER ORDER')).join('\n').trim();
-        try { writeFileSync(file,`[ ] OWNER ORDER (newest - do this first; then rewrite this whole plan with updatePlan): ${order.slice(0,800)}\n${plan}`); } catch {}
+        // The giver is part of the pinned line: with several owners (Banzai1943, John_Cover, dashboard) the bot
+        // must be able to say who ordered what.
+        const who=from?` from ${from}`:'';
+        try { writeFileSync(file,`[ ] OWNER ORDER${who} (newest - do this first; then rewrite this whole plan with updatePlan, keeping "${who?who.slice(6):'the owner'}" on the steps that came from this order): ${order.slice(0,800)}\n${plan}`); } catch {}
         this.planContinues=0;
         if(this.task?.is_running&&!this.agent.isIdle?.()) Promise.resolve(this.agent.actions?.stop()).catch(()=>{});
     }

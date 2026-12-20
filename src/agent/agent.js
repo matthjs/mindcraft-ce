@@ -1,6 +1,6 @@
 import { History } from './history.js';
 import { trace, setTraceBot } from '../utils/trace.js';
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync, appendFileSync } from 'fs';
 import { setProtectionUnlocked } from '../utils/protected_areas.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
@@ -349,8 +349,10 @@ export class Agent {
             const ownerWhisper = whisper && !fromDashboard && isOwnerAccount(username, this.bot);
             if (ownerWhisper && !isOwner(username)) console.log(`[owner] whisper from ${username} recognised as an owner by its display name`);
             if (fromDashboard || ownerWhisper) {
+                // Keep a log of who said what: every owner message (question or order) with its giver and channel.
+                try { appendFileSync(`./bots/${this.name}/orders.jsonl`, JSON.stringify({ ts: new Date().toISOString(), from: username, via: fromDashboard ? 'dashboard' : 'msg', text: String(message).slice(0, 500) }) + '\n'); } catch {}
                 // A question ("what is your current plan") is answered in text, not pinned as a job to do.
-                if (!looksLikeQuestion(message)) this.agentSystem?.ownerOrder?.(message);
+                if (!looksLikeQuestion(message)) this.agentSystem?.ownerOrder?.(message, username);
                 // Only an owner's own message can lift the base protection (30 min), never the model.
                 const unlock = message.match(/\bunlock base(?:\s+(\d+)\s*(m|min|mins|minutes?|h|hr|hrs|hours?)?)?/i);
                 if (unlock) {
